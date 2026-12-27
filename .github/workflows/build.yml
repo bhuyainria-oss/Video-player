@@ -6,37 +6,50 @@ on:
 permissions: { contents: read }
 concurrency: { group: '${{ github.workflow }}-${{ github.ref }}', cancel-in-progress: true }
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-latest, target: darwin-arm64, args: --mac --arm64, name: mac-apple-silicon }
-          - { os: macos-15-intel, target: darwin-x64, args: --mac --x64, name: mac-intel }
-          - { os: windows-2025, target: win32-x64, args: --win --x64, name: windows }
-    runs-on: ${{ matrix.os }}
+  windows:
+    runs-on: windows-2025
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: node scripts/fetch-engine.mjs ${{ matrix.target }}
+      - run: node scripts/fetch-engine.mjs win32-x64
       - run: npm test
       - run: npm run test:app
-      - run: npx electron-builder ${{ matrix.args }} --publish never
-        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+      - run: npx electron-builder --win --x64 --publish never
       - uses: actions/upload-artifact@v4
         with:
-          name: vespereel-${{ matrix.name }}
+          name: vespereel-windows
           path: |
-            dist/*.dmg
             dist/*.exe
             dist/*.zip
           if-no-files-found: error
+  # GitHub often has no Mac machine free, so the Mac app is put together on Linux.
+  # The separate "Test on a Mac" workflow runs the checks on a real Mac when one is available.
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, name: mac-apple-silicon }
+          - { arch: x64, name: mac-intel }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: scripts/mac-on-linux.sh ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vespereel-${{ matrix.name }}
+          path: dist/*.zip
+          if-no-files-found: error
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [windows, mac]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:

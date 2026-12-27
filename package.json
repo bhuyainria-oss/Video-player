@@ -47,10 +47,6 @@
     ],
     "extraResources": [
       {
-        "from": "vendor/${platform}-${arch}",
-        "to": "engine"
-      },
-      {
         "from": "THIRD-PARTY.md",
         "to": "THIRD-PARTY.md"
       }
@@ -65,7 +61,7 @@
       "identity": "-",
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
-      "minimumSystemVersion": "12.0",
+      "minimumSystemVersion": "13.0",
       "extendInfo": {
         "NSMicrophoneUsageDescription": "Used only when you choose to record your microphone with the screen.",
         "NSLocalNetworkUsageDescription": "Used to find TVs on your network when you choose to play on one.",
@@ -95,6 +91,12 @@
           "role": "Viewer",
           "rank": "Alternate"
         }
+      ],
+      "extraResources": [
+        {
+          "from": "vendor/darwin-${arch}",
+          "to": "engine"
+        }
       ]
     },
     "win": {
@@ -102,7 +104,13 @@
         "nsis",
         "zip"
       ],
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "extraResources": [
+        {
+          "from": "vendor/win32-${arch}",
+          "to": "engine"
+        }
+      ]
     },
     "nsis": {
       "oneClick": false,
@@ -114,7 +122,13 @@
         "dir"
       ],
       "icon": "build/icon.png",
-      "category": "AudioVideo"
+      "category": "AudioVideo",
+      "extraResources": [
+        {
+          "from": "vendor/linux-${arch}",
+          "to": "engine"
+        }
+      ]
     }
   },
   "devDependencies": {
