@@ -251,7 +251,8 @@ function createWindow() {
   win.loadURL(`${ORIGIN}/`);
 }
 function menu() {
-  const mac = process.platform === 'darwin'; const act = (label, id, accelerator) => ({ label, accelerator, registerAccelerator: false, click: () => notify('action', id) });
+  const mac = process.platform === 'darwin'; // On a Mac, menu shortcuts always fire, even while typing. Plain keys are left to the window, which knows when someone is typing.
+  const act = (label, id, accelerator) => ({ label, accelerator: mac && !/\+/.test(accelerator ?? '') ? undefined : accelerator, registerAccelerator: false, click: () => notify('action', id) });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{ label: 'Vespereel', submenu: [{ role: 'about' }, { type: 'separator' }, act('Settings…', 'settings', 'Cmd+,'), { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }] : []),
     { label: 'File', submenu: [act('Open file…', 'open', 'CmdOrCtrl+O'), act('Open link…', 'openLink', 'CmdOrCtrl+U'), { type: 'separator' }, act('Take screenshot', 'shot'), act('Convert or save a clip…', 'convert'), { type: 'separator' }, { role: mac ? 'close' : 'quit' }] },
