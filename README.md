@@ -30,7 +30,9 @@ The name joins *vesper*, evening, and *reel*.
 
 ## Install
 
-Open the [latest build](https://github.com/bhuyainria-oss/Video-player/actions/workflows/build.yml), choose the newest run with a green tick, and download the file for your computer under *Artifacts*. You need to be signed in to GitHub.
+Open the [latest build](https://github.com/bhuyainria-oss/Video-player/actions/workflows/build.yml), choose the newest run that lists a file for your computer under *Artifacts*, and download it. You need to be signed in to GitHub.
+
+The Windows version is built and tested automatically on Windows. The Mac version uses the same code and checks, but has not been run on a Mac yet. If no Mac file is listed, GitHub had no Mac machine free: open the run and choose *Re-run failed jobs*.
 
 The app is not signed with a paid developer certificate yet, so both systems warn you the first time:
 
