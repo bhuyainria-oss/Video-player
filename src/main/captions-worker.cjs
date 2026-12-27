@@ -1,0 +1,52 @@
+// Runs apart from the app, so recognising speech never makes playback stutter.
+const path = require('node:path');
+const port = process.parentPort;
+let vad, rec, heard = 0, lastSay = 0;
+
+port.on('message', ({ data }) => {
+  try {
+    if (data.init) return init(data.init);
+    if (data.pcm) { feed(data.pcm); port.postMessage({ credit: 1 }); }
+    if (data.end) { vad.flush(); drain(); port.postMessage({ done: true }); }
+  } catch (err) { port.postMessage({ error: String(err?.message ?? err) }); }
+});
+function init({ dir, name, vad: vadFile, translate, language }) {
+  const sherpa = require('sherpa-onnx-node');
+  const threads = Math.max(1, Math.min(4, Math.floor(require('node:os').cpus().length / 2)));
+  rec = new sherpa.OfflineRecognizer({
+    featConfig: { sampleRate: 16000, featureDim: 80 },
+    modelConfig: {
+      whisper: { encoder: path.join(dir, `${name}-encoder.int8.onnx`), decoder: path.join(dir, `${name}-decoder.int8.onnx`), language, task: translate ? 'translate' : 'transcribe', tailPaddings: -1 },
+      tokens: path.join(dir, `${name}-tokens.txt`), numThreads: threads, provider: 'cpu', debug: 0,
+    },
+  });
+  vad = new sherpa.Vad({ sileroVad: { model: vadFile, threshold: 0.5, minSpeechDuration: 0.25, minSilenceDuration: 0.35, maxSpeechDuration: 7, windowSize: 512 }, sampleRate: 16000, numThreads: 1, debug: 0 }, 60);
+  port.postMessage({ ready: true, credit: 4 });
+}
+let left = new Float32Array(0);
+function feed(bytes) {
+  const n = bytes.byteLength >> 1; const view = new DataView(bytes.buffer, bytes.byteOffset, n * 2);
+  const all = new Float32Array(left.length + n); all.set(left);
+  for (let i = 0; i < n; i++) all[left.length + i] = view.getInt16(i * 2, true) / 32768;
+  let i = 0; for (; i + 512 <= all.length; i += 512) { vad.acceptWaveform(all.subarray(i, i + 512)); heard += 512; if (!vad.isEmpty()) drain(); }
+  left = all.slice(i);
+  if (heard - lastSay > 16000) { lastSay = heard; port.postMessage({ upTo: heard / 16000 }); }
+}
+function drain() {
+  while (!vad.isEmpty()) {
+    const seg = vad.front(false); vad.pop(); // copies, because this process may not share native memory
+    const s = rec.createStream(); s.acceptWaveform({ samples: seg.samples, sampleRate: 16000 }); rec.decode(s);
+    const r = rec.getResult(s); const text = r.text.trim();
+    // Whisper describes noises in brackets and repeats itself on music; neither helps a viewer.
+    if (text && !/^[\[(♪].*[\])♪]$/.test(text) && !/^(.{1,12}?)\1{4,}/.test(text)) for (const cue of split(text, seg.start / 16000, seg.samples.length / 16000)) port.postMessage({ cue: { ...cue, lang: r.lang ?? '' } });
+  }
+}
+/** Long sentences become several cues of at most two short lines. */
+function split(text, start, length) {
+  const words = text.split(/\s+/); const parts = []; let cur = '';
+  for (const w of words) { if (cur && (cur + ' ' + w).length > 80) { parts.push(cur); cur = w; } else cur = cur ? `${cur} ${w}` : w; }
+  if (cur) parts.push(cur);
+  const total = parts.reduce((a, p) => a + p.length, 0); let t = start;
+  return parts.map((p) => { const d = (length * p.length) / total; const c = { s: t, e: t + d + 0.15, t: wrap(p) }; t += d; return c; });
+}
+function wrap(p) { if (p.length <= 42) return p; const mid = p.length / 2; let best = -1; for (let i = p.indexOf(' '); i > 0; i = p.indexOf(' ', i + 1)) if (best < 0 || Math.abs(i - mid) < Math.abs(best - mid)) best = i; return best > 0 ? `${p.slice(0, best)}\n${p.slice(best + 1)}` : p; }

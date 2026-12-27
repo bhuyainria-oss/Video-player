@@ -1,0 +1,125 @@
+{
+  "name": "vespereel",
+  "productName": "Vespereel",
+  "version": "0.1.0",
+  "description": "A video player for Mac and Windows whose timeline is drawn in the film's own colours.",
+  "author": "bhuyainria-oss",
+  "homepage": "https://github.com/bhuyainria-oss/Video-player",
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "module",
+  "main": "src/main/main.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "setup": "node scripts/fetch-engine.mjs",
+    "start": "electron .",
+    "test": "node --test test/core.test.js test/engine.test.js test/services.test.js",
+    "test:app": "node --test test/app/app.test.js",
+    "catalog": "node scripts/catalog.mjs",
+    "dist": "electron-builder --publish never"
+  },
+  "dependencies": {
+    "@fontsource-variable/sofia-sans": "6.0.0",
+    "@fontsource-variable/sofia-sans-extra-condensed": "6.0.0",
+    "bonjour-service": "1.4.4",
+    "chardet": "2.2.3",
+    "jassub": "1.8.8",
+    "sherpa-onnx-node": "2.0.4"
+  },
+  "build": {
+    "appId": "io.github.bhuyainria-oss.vespereel",
+    "artifactName": "Vespereel-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**",
+      "plugins/**",
+      "build/icon.png",
+      "package.json",
+      "!node_modules/@fontsource-variable/*/{*.css,*.scss,scss}",
+      "!node_modules/**/*.{md,map,ts}"
+    ],
+    "asarUnpack": [
+      "node_modules/sherpa-onnx*/**"
+    ],
+    "extraResources": [
+      {
+        "from": "vendor/${platform}-${arch}",
+        "to": "engine"
+      },
+      {
+        "from": "THIRD-PARTY.md",
+        "to": "THIRD-PARTY.md"
+      }
+    ],
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.video",
+      "icon": "build/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "minimumSystemVersion": "12.0",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Used only when you choose to record your microphone with the screen.",
+        "NSLocalNetworkUsageDescription": "Used to find TVs on your network when you choose to play on one.",
+        "NSBonjourServices": [
+          "_googlecast._tcp"
+        ]
+      },
+      "fileAssociations": [
+        {
+          "ext": [
+            "mp4",
+            "m4v",
+            "mkv",
+            "webm",
+            "mov",
+            "avi",
+            "wmv",
+            "flv",
+            "ts",
+            "m2ts",
+            "mpg",
+            "mpeg",
+            "3gp",
+            "ogv"
+          ],
+          "name": "Video",
+          "role": "Viewer",
+          "rank": "Alternate"
+        }
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "zip"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "linux": {
+      "target": [
+        "dir"
+      ],
+      "icon": "build/icon.png",
+      "category": "AudioVideo"
+    }
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.66.1"
+  }
+}

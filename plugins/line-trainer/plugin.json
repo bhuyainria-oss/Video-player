@@ -1,0 +1,1 @@
+{ "id": "line-trainer", "name": "Line trainer", "version": "1.0.0", "author": "Vespereel", "description": "For learning a language. Repeats each spoken line, slows it down, and keeps the lines you want to study.", "can": ["read", "control", "text"] }

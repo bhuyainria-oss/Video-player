@@ -1,0 +1,50 @@
+{
+  "plugins": [
+    {
+      "id": "film-notes",
+      "name": "Film notes",
+      "version": "1.0.0",
+      "author": "Vespereel",
+      "description": "Write notes tied to a moment. Click one to go back there, or save them all as a text file.",
+      "can": [
+        "read",
+        "control"
+      ],
+      "files": {
+        "main.js": "4bf5386d96c88487ad1b36ef11175139ecd0f7ff6224926280e14f5b3148513f",
+        "plugin.json": "e944693641208fd26c6e0be6961cbe3241928bc44ce212eb85407b2f0c95bc8d"
+      }
+    },
+    {
+      "id": "line-trainer",
+      "name": "Line trainer",
+      "version": "1.0.0",
+      "author": "Vespereel",
+      "description": "For learning a language. Repeats each spoken line, slows it down, and keeps the lines you want to study.",
+      "can": [
+        "read",
+        "control",
+        "text"
+      ],
+      "files": {
+        "main.js": "6e2a9badd9d2c606c0406cdd0a06bc94bb1950a90dd3418fc09774dec7a0596b",
+        "plugin.json": "8f67f092e841786767d25d4ef04957947aa8f13aae5c250fe1ba068107ff5987"
+      }
+    },
+    {
+      "id": "sleep-timer",
+      "name": "Sleep timer",
+      "version": "1.0.0",
+      "author": "Vespereel",
+      "description": "Pauses after a set time, or when this film or episode ends.",
+      "can": [
+        "read",
+        "control"
+      ],
+      "files": {
+        "main.js": "5321f1f1b6e2f184fb72e4ee8266243d0f705e88f662e64f1abaf23bb4ec5a56",
+        "plugin.json": "99dbf562ff57d986b50c3e4b797c2c7f0ea12d0fdb529b486c37cfde1a9d3c22"
+      }
+    }
+  ]
+}

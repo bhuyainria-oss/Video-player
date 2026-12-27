@@ -1,0 +1,1 @@
+{ "id": "sleep-timer", "name": "Sleep timer", "version": "1.0.0", "author": "Vespereel", "description": "Pauses after a set time, or when this film or episode ends.", "can": ["read", "control"] }

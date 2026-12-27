@@ -1,0 +1,5 @@
+// Rebuilds plugins/catalog.json, the list the app reads online. Run after changing a plugin.
+import { readdir, readFile, writeFile } from 'node:fs/promises'; import { createHash } from 'node:crypto'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../plugins'); const plugins = [];
+for (const d of (await readdir(dir, { withFileTypes: true })).filter((x) => x.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) { const files = {}; for (const f of await readdir(path.join(dir, d.name))) files[f] = createHash('sha256').update(await readFile(path.join(dir, d.name, f))).digest('hex'); const { id, name, version, author, description, can } = JSON.parse(await readFile(path.join(dir, d.name, 'plugin.json'), 'utf8')); plugins.push({ id, name, version, author, description, can, files }); }
+await writeFile(path.join(dir, 'catalog.json'), `${JSON.stringify({ plugins }, null, 2)}\n`); console.log(`${plugins.length} plugins`);

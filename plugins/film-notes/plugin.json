@@ -1,0 +1,1 @@
+{ "id": "film-notes", "name": "Film notes", "version": "1.0.0", "author": "Vespereel", "description": "Write notes tied to a moment. Click one to go back there, or save them all as a text file.", "can": ["read", "control"] }
