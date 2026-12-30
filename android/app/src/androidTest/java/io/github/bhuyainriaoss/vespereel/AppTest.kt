@@ -94,6 +94,12 @@ class AppTest {
         ui { app.settings.background.now = false }; open("Night Ferry"); ui { app.player.seek(24.0) }; Thread.sleep(1500); device.pressHome(); Thread.sleep(1500)
         until("The place should be kept", 15000) { app.history.list.value.first().time > 20 }
     }
+    @Test fun i_a_stuck_decoder_does_not_freeze_the_film() {
+        open("Night Ferry"); until("The film should play", 30000) { now.time > 2 }; val before = app.player.engine.value; ui { app.player.pretendStuck(); app.player.state.value = now.copy(time = 3.0) }
+        // The real engine is fine here, so its news is held back to look like a hang.
+        val end = System.currentTimeMillis() + 30000; while (app.player.engine.value == before && System.currentTimeMillis() < end) { app.player.state.value = now.copy(time = 3.0, cached = 30.0, paused = false, loaded = true); Thread.sleep(40) }
+        assertTrue("A new engine should take over", app.player.engine.value > before); until("The film should go on", 40000) { now.loaded && now.playing && now.time > 5 }; note("After the rescue: colours ${colours()}, time ${now.time}"); assertTrue(colours() > 4)
+    }
     @Test fun e_web() {
         val bytes = tools.context.assets.open("Speech.mp4").readBytes(); val server = ServerSocket(0); val base = "http://127.0.0.1:${server.localPort}"
         thread(isDaemon = true) { while (true) { val c = runCatching { server.accept() }.getOrNull() ?: break; thread(isDaemon = true) { c.use { s ->

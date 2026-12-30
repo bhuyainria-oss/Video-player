@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 data class Track(val id: Int, val type: String, val title: String?, val lang: String?, val codec: String?, val selected: Boolean, val external: Boolean) {
     /** Subtitles on Blu-rays and DVDs are pictures, which cannot be read or translated. */
@@ -43,19 +44,23 @@ class Player(private val context: Context) : MPVLib.EventObserver {
     val queue = MutableStateFlow<List<Media>>(emptyList())
     var onSeek: ((Double) -> Unit)? = null
 
-    private val mpv: MPVLib
-    private val calls = Executors.newSingleThreadExecutor { Thread(it, "player") } // in order, and never on the main thread
+    private var mpv: MPVLib
+    private var calls = queue() // in order, and never on the main thread
+    private fun queue() = Executors.newSingleThreadExecutor { Thread(it, "player").apply { isDaemon = true } }
+    /** Grows when a stuck engine had to be replaced, so that the screen makes a new surface for the new one. */
+    val engine = MutableStateFlow(0)
+    private var software = false
     private val main = Handler(Looper.getMainLooper())
     private var after: (() -> Unit)? = null
 
-    init {
+    private fun create(): MPVLib {
         val home = engineHome(context)
-        mpv = MPVLib.create(context) ?: error("The film engine could not start.")
+        val mpv = MPVLib.create(context) ?: error("The film engine could not start.")
         mpv.requestLogMessages("warn")
         for ((k, v) in mapOf(
             "config" to "yes", "config-dir" to home.path, "gpu-shader-cache-dir" to context.cacheDir.path, "icc-cache-dir" to context.cacheDir.path,
             "profile" to "fast", "vo" to "null", "force-window" to "no", "gpu-context" to "android", "opengl-es" to "yes", "ao" to "audiotrack,aaudio,opensles",
-            "hwdec" to "mediacodec,mediacodec-copy", "hwdec-codecs" to "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1", "tls-verify" to "no",
+            "hwdec" to if (software) "no" else "mediacodec,mediacodec-copy", "hwdec-codecs" to "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1", "tls-verify" to "no",
             "cache" to "yes", "demuxer-max-bytes" to "96MiB", "demuxer-max-back-bytes" to "32MiB", "demuxer-readahead-secs" to "30",
             "keep-open" to "always", "idle" to "yes", "ytdl" to "no", "save-position-on-quit" to "no", "audio-set-media-role" to "yes",
             "sub-use-margins" to "yes", "sub-ass-force-margins" to "yes", "sub-scale-with-window" to "yes", "volume-max" to "200", "slang" to "", "sub-auto" to "no", "stream-lavf-o" to RECONNECT, "network-timeout" to "30",
@@ -65,7 +70,22 @@ class Player(private val context: Context) : MPVLib.EventObserver {
         for (n in listOf("time-pos", "duration", "demuxer-cache-time", "speed", "video-params/aspect")) mpv.observeProperty(n, MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
         for (n in listOf("pause", "paused-for-cache", "seeking", "eof-reached")) mpv.observeProperty(n, MPVLib.MpvFormat.MPV_FORMAT_FLAG)
         for (n in listOf("track-list", "chapter-list")) mpv.observeProperty(n, MPVLib.MpvFormat.MPV_FORMAT_STRING)
+        return mpv
+    }
+    init {
+        mpv = create()
         ContextCompat.registerReceiver(context, object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = pause() }, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
+        context.app.scope.launch { var still = 0; var last = -1.0; while (true) { delay(1000); val s = state.value; still = if (s.playing && surface && s.error == null && s.time == last && s.cached > s.time + 1.5) still + 1 else 0; last = s.time; if (still >= 8) { still = 0; rescue() } } }
+    }
+    /**
+     * The picture stands still although the film is there: the phone's video decoder hangs, which happens on some
+     * models. Vespereel then decodes the film itself, with a new engine if the old one no longer answers.
+     */
+    private fun rescue() {
+        val s = state.value; val m = s.media ?: return; val first = !software; software = true
+        val answers = first && runCatching { calls.submit<Double?> { mpv.getPropertyDouble("speed") }.get(1, TimeUnit.SECONDS) }.getOrNull() != null
+        if (answers) set("hwdec", "no") else { mpv.removeObserver(this); calls = queue(); mpv = create(); surface = false; engine.value++ }
+        state.update { it.copy(waiting = true, seeking = false, loaded = false) }; load(m, s.time)
     }
     private fun run(f: MPVLib.() -> Unit) = calls.execute { runCatching { mpv.f() } }
     private fun set(name: String, value: String) = run { setPropertyString(name, value) }
@@ -74,19 +94,21 @@ class Player(private val context: Context) : MPVLib.EventObserver {
     fun open(m: Media, startAt: Double = 0.0) {
         keepPlace(); tries = 0; broke = -100.0
         state.value = PlayerState(media = m, paused = false, waiting = true, speed = state.value.speed)
-        load(m, startAt); focus(true)
+        late = 0.0; visible = true; chosen = null; load(m, startAt); focus(true)
     }
     /** mpv pauses by itself when a film ends, so whether the next one plays is decided once it has loaded. */
     private var wanted = true
     private fun load(m: Media, startAt: Double) {
         wanted = true
+        val sub = if (startAt > 1) chosen else null
         after = {
+            sub?.let { set("sid", it) }
             m.sound?.let { run { command(arrayOf("audio-add", it, "select")) } }
             m.subtitles.forEach { s -> run { command(arrayOf("sub-add", s.url, "auto", s.title, s.lang)) } }
         }
         val load: MPVLib.() -> Unit = {
             setPropertyString("start", if (startAt > 1) "%.2f".format(java.util.Locale.ROOT, startAt) else "none")
-            setPropertyString("sub-delay", "0"); setPropertyString("audio-delay", "0"); setPropertyString("sub-visibility", "yes")
+            setPropertyDouble("sub-delay", late); setPropertyString("audio-delay", "0"); setPropertyBoolean("sub-visibility", visible)
             setHeaders(this, m)
             setPropertyBoolean("pause", false)
             command(arrayOf("loadfile", address(context, m.uri), "replace"))
@@ -117,7 +139,7 @@ class Player(private val context: Context) : MPVLib.EventObserver {
     }
     fun has(d: Int): Boolean { val list = queue.value; val i = list.indexOfFirst { it.key == state.value.media?.key }; return i >= 0 && list.getOrNull(i + d) != null }
     /** The subtitle line at this moment and the exact time, whether it is shown or not. */
-    fun readSubtitle(): Pair<Double, String>? = runCatching { calls.submit<Pair<Double, String>?> { runCatching { mpv.getPropertyDouble("time-pos")?.let { it to (mpv.getPropertyString("sub-text") ?: "") } }.getOrNull() }.get(1, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull()
+    fun readSubtitle(): Pair<Double, String>? = runCatching { calls.submit<Pair<Double, String>?> { runCatching { mpv.getPropertyDouble("time-pos")?.let { it to (mpv.getPropertyString("sub-text") ?: "") } }.getOrNull() }.get(1, TimeUnit.SECONDS) }.getOrNull()
     fun close() { keepPlace(); waiting = null; run { command(arrayOf("stop")) }; state.value = PlayerState(); focus(false) }
     fun keepPlace() { val s = state.value; val m = s.media ?: return; if (s.loaded && s.duration > 0) context.app.history.keep(m, s.time, s.duration) }
 
@@ -133,11 +155,15 @@ class Player(private val context: Context) : MPVLib.EventObserver {
     }
     fun jump(by: Double) = seek(state.value.time + by)
     fun speed(v: Double) = run { setPropertyDouble("speed", v) }
-    fun select(type: String, id: Int?) = set(if (type == "sub") "sid" else if (type == "audio") "aid" else "vid", id?.toString() ?: "no")
+    // A reconnected film gets its subtitles back the way they were.
+    private var late = 0.0
+    private var visible = true
+    private var chosen: String? = null
+    fun select(type: String, id: Int?) { if (type == "sub") chosen = id?.toString() ?: "no"; set(if (type == "sub") "sid" else if (type == "audio") "aid" else "vid", id?.toString() ?: "no") }
     fun soundDelay(s: Double) = run { setPropertyDouble("audio-delay", s) }
-    fun subtitleDelay(s: Double) = run { setPropertyDouble("sub-delay", s) }
+    fun subtitleDelay(s: Double) { late = s; run { setPropertyDouble("sub-delay", s) } }
     fun subtitleSize(percent: Int) = run { setPropertyDouble("sub-scale", percent / 100.0) }
-    fun subtitlesVisible(on: Boolean) = run { setPropertyBoolean("sub-visibility", on) }
+    fun subtitlesVisible(on: Boolean) { visible = on; run { setPropertyBoolean("sub-visibility", on) } }
     fun volume(percent: Int) = run { setPropertyInt("volume", percent) }
     fun voices(on: Boolean) = set("af", if (on) "lavfi=[dynaudnorm=f=250:g=11:p=0.9:m=12]" else "")
     /** "fit" shows everything, "fill" crops the edges, "stretch" ignores the shape. */
@@ -152,11 +178,14 @@ class Player(private val context: Context) : MPVLib.EventObserver {
         }.onFailure { context.app.message.value = "This subtitle file could not be opened." }
     }
 
+    /** For the tests: behaves as if the decoder had stopped answering. */
+    internal fun pretendStuck() = calls.execute { Thread.sleep(60000) }
+
     // Picture ---------------------------------------------------------------
     fun show(surface: Surface) = run { attachSurface(surface); setOptionString("force-window", "yes"); setPropertyString("vo", "gpu") }.also { this.surface = true; begin() }
     fun size(w: Int, h: Int) = set("android-surface-size", "${w}x$h")
     /** Has to be finished before Android takes the surface away, so this waits for it. */
-    fun hide() { surface = false; val done = calls.submit { runCatching { mpv.setPropertyString("vo", "null"); mpv.setOptionString("force-window", "no"); mpv.detachSurface() } }; runCatching { done.get(2, java.util.concurrent.TimeUnit.SECONDS) } }
+    fun hide() { surface = false; val done = calls.submit { runCatching { mpv.setPropertyString("vo", "null"); mpv.setOptionString("force-window", "no"); mpv.detachSurface() } }; runCatching { done.get(2, TimeUnit.SECONDS) } }
 
     // What mpv says ---------------------------------------------------------
     override fun event(eventId: Int) {

@@ -69,7 +69,8 @@ private const val COLOURS = 90
     BackHandler { if (panel != null) panel = null else if (locked) tell("Hold the lock to unlock") else onClose() }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView({ c -> SurfaceView(c).apply { holder.addCallback(object : SurfaceHolder.Callback { override fun surfaceCreated(h: SurfaceHolder) = player.show(h.surface); override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, height: Int) = player.size(w, height); override fun surfaceDestroyed(h: SurfaceHolder) = player.hide() }) } }, Modifier.fillMaxSize())
+        val engine by player.engine.collectAsState()
+        key(engine) { AndroidView({ c -> SurfaceView(c).apply { holder.addCallback(object : SurfaceHolder.Callback { override fun surfaceCreated(h: SurfaceHolder) = player.show(h.surface); override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, height: Int) = player.size(w, height); override fun surfaceDestroyed(h: SurfaceHolder) { if (engine == player.engine.value) player.hide() } }) } }, Modifier.fillMaxSize()) }
         Written(live, s.time, controls && !small, small)
         if (small) return@Box
         Gestures(!locked, tell = ::tell, tap = { controls = !controls; touched++ }, jump = { d -> player.jump(d * skip.toDouble()); tell(if (d > 0) "$skip s forward" else "$skip s back") }, toggle = { player.toggle() }, shape = { shape = it; player.shape(it) })
