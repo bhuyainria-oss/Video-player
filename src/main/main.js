@@ -18,6 +18,10 @@ import { Tools, FORMATS } from './tools.js';
 import { Plugins } from './plugins.js';
 import { Captions } from './captions.js';
 import { resolveLink } from './links.js';
+import { WebHelper } from './web-helper.js';
+import { targets, usage, translateLines } from './translate.js';
+import { captionPlan } from '../shared/languages.js';
+import { tidyRolling, parseSubtitles } from './subtitle-parse.js';
 import { syncFolder } from './sync.js';
 import { DEFAULTS, clean } from '../shared/settings.js';
 
@@ -38,7 +42,7 @@ app.commandLine.appendSwitch('disable-component-update'); // the app only goes o
 app.on('session-created', (s) => { s.setSpellCheckerDictionaryDownloadURL('http://127.0.0.1:9/'); s.setSpellCheckerLanguages([]); s.setSpellCheckerEnabled(false); });
 
 const data = (f) => path.join(app.getPath('userData'), f);
-let win; let settings; let state; let library; let art; let server; let caster; let tools; let plugins; let captions;
+let win; let settings; let state; let library; let art; let server; let caster; let tools; let plugins; let captions; let web;
 const media = new Map(); let playerCaps = {}; let waitingFiles = []; let ready = false; let blocker = null; let miniFrom = null;
 const notify = (name, value) => { if (win && !win.isDestroyed()) win.webContents.send('event', name, value); };
 
@@ -57,7 +61,7 @@ async function serveApp(req) {
 }
 
 // Settings. Keys for online services are stored encrypted where the system allows it.
-const SECRETS = new Set(['osKey', 'tmdbKey']);
+const SECRETS = new Set(['osKey', 'tmdbKey', 'deeplKey']);
 const seal = (v) => (v && safeStorage.isEncryptionAvailable() ? { sealed: safeStorage.encryptString(v).toString('base64') } : v);
 const unseal = (v) => { if (!v?.sealed) return typeof v === 'string' ? v : ''; try { return safeStorage.decryptString(Buffer.from(v.sealed, 'base64')); } catch { return ''; } };
 const setting = (k) => (SECRETS.has(k) ? unseal(settings.get(k)) : settings.get(k));
@@ -69,16 +73,18 @@ const publicMedia = (m) => ({ id: m.id, path: m.path, url: m.path ? null : m.sou
 
 async function openMedia(input) {
   let source = input; let file = null; let link = {};
-  if (/^[a-z][a-z0-9+.-]+:\/\//i.test(input) && !/^file:/i.test(input)) { link = await resolveLink(input, { ytdlp: setting('ytdlp') }); source = link.source; }
+  if (/^[a-z][a-z0-9+.-]+:\/\//i.test(input) && !/^file:/i.test(input)) { link = await resolveLink(input, { helper: web, height: setting('webHeight'), languages: [...setting('subLang').split(/[,\s]+/), setting('capShow')].filter(Boolean).map((x) => x.slice(0, 2).toLowerCase()) }); }
   else { file = /^file:/i.test(input) ? fileURLToPath(input) : path.resolve(input); source = file; await access(file).catch(() => { throw new Error('The file could not be found. It may have been moved, or its drive is not connected.'); }); }
   const id = idOf(file ?? input); const old = media.get(id);
   if (old && file) return publicMedia(old);
-  let info; try { info = await probe(source); } catch { throw new Error(file ? 'This file could not be read. It may be damaged, or not a video or sound file.' : 'The link did not lead to a video that can be played.'); }
+  let info;
+  for (const c of link.candidates ?? []) { info = await probe(c.source).catch(() => null); if (info && (info.video || info.audio.length)) { source = c.source; link.extraAudio = c.extraAudio; break; } info = null; }
+  if (!info) try { if (link.candidates) throw new Error('none'); info = await probe(source); } catch { throw new Error(file ? 'This file could not be read. It may be damaged, or not a video or sound file.' : 'The link did not lead to a video that can be played.'); }
   if (!info.video && !info.audio.length) throw new Error('There is no picture or sound in this file.');
   const lib = library.items[id]; const name = lib ?? (file ? parseName(file) : { kind: 'link', title: link.title });
-  const m = { ...name, id, path: file, source, info, extraAudio: link.extraAudio ?? null, live: !info.duration, chapters: (link.chapters?.length ? link.chapters : info.chapters), fp: file ? await fingerprint(file) : idOf(input) };
+  const m = { ...name, id, path: file, source, info, extraAudio: link.extraAudio ?? null, live: link.live || !info.duration, webSubs: (link.subs ?? []).map((x, i) => ({ ...x, key: `web:${i}` })), by: link.by, chapters: (link.chapters?.length ? link.chapters : info.chapters), fp: file ? await fingerprint(file) : idOf(input) };
   if (name.kind === 'episode') { const ep = library.store.data.shows[name.show]?.episodes?.[`${name.season}x${name.episode}`]; m.title = ep?.title ?? name.title; m.subtitle = `${name.show}, season ${name.season}, episode ${name.episode}`; }
-  else m.subtitle = name.kind === 'music' ? (info.artist ?? '') : name.year ? String(name.year) : '';
+  else m.subtitle = name.kind === 'link' ? (link.by || (/^https?:/.test(input) ? new URL(input).hostname.replace(/^www\./, '') : '')) : name.kind === 'music' ? (info.artist ?? '') : name.year ? String(name.year) : '';
   if (name.kind === 'music' && info.title) m.title = info.title;
   if (!info.video && info.cover && file) { m.art = `cover-${id}.jpg`; if (!(await art.has(m.art))) await art.put(m.art, await coverArt(file)).catch(() => { m.art = null; }); }
   media.set(id, m); if (media.size > 40) media.delete(media.keys().next().value);
@@ -88,6 +94,7 @@ const subDir = (m) => data(`cache/subs/${m.fp}`);
 function extraction(m) { m.extracting ??= (async () => { const dir = subDir(m); if (!(await access(path.join(dir, 'done')).then(() => true, () => false))) { await subs.extractEmbedded(m.source, m.info, dir); await (await import('node:fs/promises')).writeFile(path.join(dir, 'done'), ''); } })().catch((e) => { m.extracting = null; throw e; }); return m.extracting; }
 async function subtitleText(m, key) {
   if (key.startsWith('in:')) { const n = +key.slice(3); await extraction(m); return subs.readEmbedded(subDir(m), n, m.info.subs[n].codec); }
+  if (key.startsWith('web:')) { const t = m.webSubs[+key.slice(4)]; const res = await fetch(t.url, { headers: m.source.headers, signal: AbortSignal.timeout(20000) }); if (!res.ok) throw new Error('These subtitles could not be loaded.'); return { cues: tidyRolling(parseSubtitles(await res.text())), ass: null }; }
   return subs.readFileCues(key.slice(5));
 }
 const syncNow = async () => { const dir = setting('syncDir'); if (!dir) return 0; const n = await syncFolder(dir, state.data.device, state.data.progress, state.data.bookmarks); if (n) { state.touch(); notify('progress', state.data.progress); } return n; };
@@ -165,7 +172,7 @@ const api = {
   'media.bars': async (id) => { const m = need(id); m.bars ??= detectBars(m.source, m.info); return m.bars; },
   'media.reveal': (p) => { if (typeof p === 'string') shell.showItemInFolder(path.resolve(p)); },
 
-  'subs.list': async (id) => { const m = need(id); return [...m.info.subs.map((s) => ({ key: `in:${s.n}`, ...s })), ...(m.path ? await subs.besideFile(m.path) : []), ...(m.moreSubs ?? [])]; },
+  'subs.list': async (id) => { const m = need(id); return [...m.info.subs.map((s) => ({ key: `in:${s.n}`, ...s })), ...(m.path ? await subs.besideFile(m.path) : []), ...(m.webSubs ?? []).map((t) => ({ key: t.key, lang: t.lang, title: t.title, codec: 'vtt', image: false })), ...(m.moreSubs ?? [])]; },
   'subs.add': (id, file) => { const m = need(id); const t = { key: `file:${file}`, path: file, codec: ext(file), lang: null, title: path.basename(file), image: false }; m.moreSubs = [...(m.moreSubs ?? []).filter((x) => x.key !== t.key), t]; return t; },
   'subs.load': async (id, key) => subtitleText(need(id), key),
   'subs.fonts': async (id) => { const m = need(id); m.fonts ??= m.info.fonts ? subs.embeddedFonts(m.source, app.getPath('temp')) : Promise.resolve([]); return (await m.fonts).map((b) => new Uint8Array(b)); },
@@ -211,7 +218,12 @@ const api = {
 
   'captions.models': () => captions.models(),
   'captions.download': (id) => captions.download(id),
-  'captions.start': (id, o) => { const m = need(id); captions.start({ source: m.source, info: m.info, ...o, model: setting('capModel') }); },
+  'captions.remove': (id) => captions.remove(id),
+  'captions.start': (id, o) => { const m = need(id); const plan = captionPlan({ ...o, quality: setting('capModel'), translator: !!setting('deeplKey') }); if (plan.problem) throw new Error('These languages cannot be combined yet.'); captions.start({ source: m.extraAudio ?? m.source, info: m.extraAudio ? { audio: [{ index: 0 }] } : m.info, audio: m.extraAudio ? 0 : o.audio, from: o.from, steps: plan.steps }); return plan; },
+  'translate.targets': () => (setting('deeplKey') ? targets(setting('deeplKey')) : []),
+  'translate.usage': () => usage(setting('deeplKey')),
+  'translate.lines': (lines, o) => { const key = setting('deeplKey'); if (!key) throw Object.assign(new Error('Add a DeepL key in Settings to translate into this language.'), { code: 'NEEDS_DEEPL' }); return translateLines(lines, { ...o, key }); },
+  'web.status': () => web.status(), 'web.install': () => web.install(), 'web.remove': () => web.remove(),
   'captions.at': (t) => captions.at(t),
   'captions.stop': () => captions.stop(),
   'sync.now': () => syncNow(),
@@ -275,7 +287,7 @@ else {
     art = new ArtCache(data('cache/art')); library = new Library(new JsonStore(data('library.json')), art); library.on('change', () => notify('library', library.snapshot()));
     library.on('scanned', () => { if (setting('online')) enrich(library, { tmdbKey: setting('tmdbKey') }, (done, total) => notify('library.enrich', { done, total })).catch(() => {}); });
     server = await new MediaServer({ origin: ORIGIN }).listen();
-    caster = new Caster(notify); tools = new Tools(notify); captions = new Captions(data('speech'), notify);
+    caster = new Caster(notify); tools = new Tools(notify); captions = new Captions(data('speech'), notify); web = new WebHelper(data('helpers'), { notify, custom: () => setting('ytdlp') });
     plugins = new Plugins({ bundled: path.join(root, 'plugins'), installed: data('plugins'), store: state });
     protocol.handle('app', serveApp); protocol.handle('plugin', (r) => plugins.serve(r.url));
     const allow = new Set(['fullscreen', 'media', 'display-capture', 'speaker-selection', 'local-fonts']);

@@ -28,12 +28,6 @@ jobs:
   # GitHub often has no Mac machine free, so the Mac app is put together on Linux.
   # The separate "Test on a Mac" workflow runs the checks on a real Mac when one is available.
   mac:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arch: arm64, name: mac-apple-silicon }
-          - { arch: x64, name: mac-intel }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -41,10 +35,10 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: scripts/mac-on-linux.sh ${{ matrix.arch }}
+      - run: scripts/mac-on-linux.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: vespereel-${{ matrix.name }}
+          name: vespereel-mac-apple-silicon
           path: dist/*.zip
           if-no-files-found: error
   release:

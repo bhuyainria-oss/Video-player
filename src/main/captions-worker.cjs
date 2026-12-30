@@ -1,7 +1,7 @@
 // Runs apart from the app, so recognising speech never makes playback stutter.
 const path = require('node:path');
 const port = process.parentPort;
-let vad, rec, heard = 0, lastSay = 0;
+let vad, recs = [], heard = 0, lastSay = 0;
 
 port.on('message', ({ data }) => {
   try {
@@ -10,16 +10,16 @@ port.on('message', ({ data }) => {
     if (data.end) { vad.flush(); drain(); port.postMessage({ done: true }); }
   } catch (err) { port.postMessage({ error: String(err?.message ?? err) }); }
 });
-function init({ dir, name, vad: vadFile, translate, language }) {
+function init({ steps, vad: vadFile }) {
   const sherpa = require('sherpa-onnx-node');
-  const threads = Math.max(1, Math.min(4, Math.floor(require('node:os').cpus().length / 2)));
-  rec = new sherpa.OfflineRecognizer({
-    featConfig: { sampleRate: 16000, featureDim: 80 },
-    modelConfig: {
-      whisper: { encoder: path.join(dir, `${name}-encoder.int8.onnx`), decoder: path.join(dir, `${name}-decoder.int8.onnx`), language, task: translate ? 'translate' : 'transcribe', tailPaddings: -1 },
-      tokens: path.join(dir, `${name}-tokens.txt`), numThreads: threads, provider: 'cpu', debug: 0,
-    },
-  });
+  const numThreads = Math.max(1, Math.min(6, Math.floor(require('node:os').cpus().length / 2)));
+  const make = (step) => {
+    const at = (f) => path.join(step.dir, f); const model = step.kind === 'canary'
+      ? { canary: { encoder: at('encoder.int8.onnx'), decoder: at('decoder.int8.onnx'), srcLang: step.from, tgtLang: step.to, usePnc: 1 }, tokens: at('tokens.txt') }
+      : { whisper: { encoder: at(`${step.model}-encoder.int8.onnx`), decoder: at(`${step.model}-decoder.int8.onnx`), language: step.language, task: step.task, tailPaddings: -1 }, tokens: at(`${step.model}-tokens.txt`) };
+    return { slot: step.slot, lang: step.kind === 'canary' ? step.to : step.task === 'translate' ? 'en' : step.language, rec: new sherpa.OfflineRecognizer({ featConfig: { sampleRate: 16000, featureDim: 80 }, modelConfig: { ...model, numThreads, provider: 'cpu', debug: 0 } }) };
+  };
+  recs = steps.map(make);
   vad = new sherpa.Vad({ sileroVad: { model: vadFile, threshold: 0.5, minSpeechDuration: 0.25, minSilenceDuration: 0.35, maxSpeechDuration: 7, windowSize: 512 }, sampleRate: 16000, numThreads: 1, debug: 0 }, 60);
   port.postMessage({ ready: true, credit: 4 });
 }
@@ -35,17 +35,25 @@ function feed(bytes) {
 function drain() {
   while (!vad.isEmpty()) {
     const seg = vad.front(false); vad.pop(); // copies, because this process may not share native memory
-    const s = rec.createStream(); s.acceptWaveform({ samples: seg.samples, sampleRate: 16000 }); rec.decode(s);
-    const r = rec.getResult(s); const text = r.text.trim();
-    // Whisper describes noises in brackets and repeats itself on music; neither helps a viewer.
-    if (text && !/^[\[(♪].*[\])♪]$/.test(text) && !/^(.{1,12}?)\1{4,}/.test(text)) for (const cue of split(text, seg.start / 16000, seg.samples.length / 16000)) port.postMessage({ cue: { ...cue, lang: r.lang ?? '' } });
+    for (const { slot, lang, rec } of recs) {
+      const s = rec.createStream(); s.acceptWaveform({ samples: seg.samples, sampleRate: 16000 }); rec.decode(s);
+      const r = rec.getResult(s); const text = r.text.trim();
+      // The models describe noises in brackets and repeat themselves on music; neither helps a viewer.
+      if (text && !/^[\[(♪].*[\])♪]$/.test(text) && !/^(.{1,12}?)\1{4,}/.test(text)) for (const cue of split(text, seg.start / 16000, seg.samples.length / 16000)) port.postMessage({ cue: { ...cue, slot, lang: lang || (r.lang ?? '').replace(/[^a-z]/g, '') } });
+    }
   }
 }
 /** Long sentences become several cues of at most two short lines. */
 function split(text, start, length) {
-  const words = text.split(/\s+/); const parts = []; let cur = '';
-  for (const w of words) { if (cur && (cur + ' ' + w).length > 80) { parts.push(cur); cur = w; } else cur = cur ? `${cur} ${w}` : w; }
-  if (cur) parts.push(cur);
+  const parts = []; let cur = ''; const spaced = /\s/.test(text) || text.length < 24; // Chinese, Japanese and Thai are written without spaces
+  const push = () => { if (cur.trim()) parts.push(cur.trim()); cur = ''; };
+  for (const w of spaced ? text.split(/\s+/) : text) {
+    if (cur && cur.length + w.length + 1 > (spaced ? 80 : 30)) push();
+    cur += spaced && cur ? ` ${w}` : w;
+    // End a line where a sentence ends, or at a comma once it is long enough.
+    if ((/[.!?…。！？]["”»']?$/.test(w) && cur.length > 12) || (/[,;:،、，]$/.test(w) && cur.length > (spaced ? 48 : 18))) push();
+  }
+  push();
   const total = parts.reduce((a, p) => a + p.length, 0); let t = start;
   return parts.map((p) => { const d = (length * p.length) / total; const c = { s: t, e: t + d + 0.15, t: wrap(p) }; t += d; return c; });
 }

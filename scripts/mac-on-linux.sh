@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Builds the Mac app on a Linux machine, for when no Mac is available.
-#   scripts/mac-on-linux.sh arm64    Apple silicon
-#   scripts/mac-on-linux.sh x64      Intel
+# The app is for Apple silicon (M1 and later).
 # The result carries an ad-hoc signature: enough for macOS to run it, but not a developer certificate.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-arch="${1:?arm64 or x64}"
+arch=arm64
 root="$PWD"; work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 
 node scripts/fetch-engine.mjs "darwin-$arch"
@@ -26,7 +25,7 @@ echo "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  $work/si
 tar -xzf "$work/sign.tgz" -C "$work"; sign="$(find "$work" -name rcodesign -type f)"
 
 npx electron-builder --mac dir "--$arch" -c.npmRebuild=false --publish never
-app="$(find dist -maxdepth 2 -name Vespereel.app -path "*mac*" | { [ "$arch" = arm64 ] && grep arm64 || grep -v arm64; })"
+app="dist/mac-arm64/Vespereel.app"
 
 # Programs inside Resources are signed first, then the app around them.
 find "$app/Contents/Resources" -type f \( -path '*/engine/*' -o -name '*.node' -o -name '*.dylib' \) -print0 | while IFS= read -r -d '' f; do "$sign" sign "$f" >/dev/null 2>&1; done

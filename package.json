@@ -1,7 +1,7 @@
 {
   "name": "vespereel",
   "productName": "Vespereel",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A video player for Mac and Windows whose timeline is drawn in the film's own colours.",
   "author": "bhuyainria-oss",
   "homepage": "https://github.com/bhuyainria-oss/Video-player",
@@ -15,7 +15,7 @@
   "scripts": {
     "setup": "node scripts/fetch-engine.mjs",
     "start": "electron .",
-    "test": "node --test test/core.test.js test/engine.test.js test/services.test.js",
+    "test": "node --test test/core.test.js test/engine.test.js test/services.test.js test/web.test.js test/captions.test.js",
     "test:app": "node --test test/app/app.test.js",
     "catalog": "node scripts/catalog.mjs",
     "dist": "electron-builder --publish never"

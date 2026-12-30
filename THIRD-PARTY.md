@@ -7,6 +7,8 @@
 | [JASSUB](https://github.com/ThaUnknown/jassub) and libass | Drawing styled subtitles | LGPL-2.1-or-later AND others, see `node_modules/jassub/dist/COPYRIGHT` |
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | Live captions | Apache-2.0 |
 | [Whisper](https://github.com/openai/whisper) and [Silero VAD](https://github.com/snakers4/silero-vad) models | Live captions. Downloaded only when you start captions for the first time. | MIT |
+| [Canary 180M Flash](https://huggingface.co/nvidia/canary-180m-flash) by NVIDIA | Subtitles between English and German, French or Spanish. Downloaded when first used. | CC-BY-4.0 |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Finding videos on websites. A separate program, downloaded from its project when you agree. | Unlicense, its packaged versions also contain GPL-3.0-or-later parts |
 | [bonjour-service](https://github.com/onlxltd/bonjour-service) | Finding Chromecasts | MIT |
 | [chardet](https://github.com/runk/node-chardet) | Reading old subtitle files | MIT |
 | [Sofia Sans](https://github.com/lettersoup/Sofia-Sans) | Typeface | OFL-1.1 |

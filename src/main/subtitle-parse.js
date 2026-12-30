@@ -57,3 +57,9 @@ const stamp = (t, sep) => {
 };
 export const toSrt = (cues) => cues.map((c, i) => `${i + 1}\n${stamp(c.s, ',')} --> ${stamp(c.e, ',')}\n${c.t}\n`).join('\n');
 export const toVtt = (cues, shift = 0) => `WEBVTT\n\n${cues.filter((c) => c.e + shift > 0).map((c) => `${stamp(c.s + shift, '.')} --> ${stamp(c.e + shift, '.')}\n${c.t}\n`).join('\n')}`;
+/** Websites often send captions that repeat the line before while the next one is spoken. Keep each line once. */
+export function tidyRolling(cues) {
+  const out = []; let shown = '';
+  for (const c of cues) { const lines = c.t.split('\n').map((l) => l.trim()).filter(Boolean); const fresh = lines.filter((l) => l !== shown); if (lines.length) shown = lines.at(-1); if (!fresh.length) { if (out.length) out.at(-1).e = Math.max(out.at(-1).e, c.e); continue; } const last = out.at(-1); if (last && last.e > c.s) last.e = c.s; out.push({ ...c, t: fresh.join('\n') }); }
+  return out;
+}

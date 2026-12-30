@@ -1,6 +1,7 @@
 import { h, fill, icon, button, iconButton, toggle, select, segmented, slider, fail, toast, dialog } from './dom.js';
 import { settings, setSetting, emit, on, app } from './state.js';
 import { SETTINGS, SECTIONS } from '/shared/settings.js';
+import { helperRow } from './dialogs.js';
 import { commands, keyFor, showKey, comboOf, run } from './commands.js';
 
 export class SettingsView {
@@ -15,7 +16,7 @@ export class SettingsView {
     const mine = SETTINGS.filter((s) => s.section === this.section); const more = mine.filter((s) => s.advanced); fill(this.page, h('h2', SECTIONS.find(([k]) => k === this.section)[1]), mine.filter((s) => !s.advanced).map((s) => this.row(s)), this.section === 'library' && this.folders(), more.length > 0 && h('details', h('summary', 'More options'), more.map((s) => this.row(s))), this.section === 'files' && h('div.row', button('Reset all settings', async () => { Object.assign(settings, await vr.call('settings.reset')); emit('settings', 'theme'); emit('settings', 'keys'); this.draw(); toast('All settings are back to normal'); }, { kind: 'quiet' })));
   }
   row(s, where) {
-    if (s.type === 'keys') return this.keys(); if (s.type === 'plugins') return this.plugins(); const v = settings[s.key]; const set = (x) => setSetting(s.key, x).catch(fail); let c;
+    if (s.type === 'keys') return this.keys(); if (s.type === 'plugins') return this.plugins(); if (s.type === 'helper') return helperRow(); const v = settings[s.key]; const set = (x) => setSetting(s.key, x).catch(fail); let c;
     if (s.type === 'switch') c = toggle(v, set, s.label); else if (s.type === 'choice') c = s.options.length <= 3 && s.options.reduce((a, o) => a + o[1].length, 0) < 34 ? segmented(s.options, v, set, s.label) : select(s.options, v, set, s.label);
     else if (s.type === 'swatch') { c = h('div.swatches', { role: 'radiogroup', 'aria-label': s.label }); const draw = (x) => fill(c, s.options.map(([k, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(k === x), 'aria-label': l, title: l, 'data-accent': k, onclick: () => { draw(k); set(k); } }))); draw(v); }
     else if (s.type === 'range') c = slider('', { ...s, value: v, reset: s.default, show: (x) => `${x}${s.unit ?? ''}`, oninput: set }); else if (s.type === 'colour') c = h('input', { type: 'color', value: v, 'aria-label': s.label, oninput: (e) => set(e.target.value) });

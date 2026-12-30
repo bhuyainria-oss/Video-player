@@ -28,7 +28,10 @@ export const SETTINGS = [
   { key: 'subColour', section: 'subtitles', label: 'Text colour', type: 'colour', default: '#ffffff' },
   { key: 'subBack', section: 'subtitles', label: 'Background', type: 'choice', default: 'outline', options: [['outline', 'Outline'], ['box', 'Dark box'], ['none', 'None']] },
   { key: 'osKey', section: 'subtitles', label: 'OpenSubtitles key', help: 'Needed to search for subtitles. A free key comes with an account at opensubtitles.com.', type: 'secret', default: '' },
-  { key: 'capModel', section: 'subtitles', label: 'Live caption quality', help: 'Captions are made on this computer. The sound is never sent anywhere.', advanced: true, type: 'choice', default: 'tiny', options: [['tiny', 'Small and fast'], ['base', 'Balanced']] },
+  { key: 'capModel', section: 'subtitles', label: 'Accuracy when making subtitles', help: 'Subtitles are made on this computer. The sound is never sent anywhere.', type: 'choice', default: 'tiny', options: [['tiny', 'Fast'], ['base', 'Balanced'], ['turbo', 'Most accurate']] },
+  { key: 'capShow', section: 'subtitles', label: 'My subtitle language', help: 'Used when Vespereel makes or translates subtitles. Two-letter code, for example: de. Leave empty to keep the spoken language.', type: 'text', default: '' },
+  { key: 'capAuto', section: 'subtitles', label: 'Make subtitles when a film has none', help: 'Starts by itself once the listening model has been downloaded.', ...no },
+  { key: 'deeplKey', section: 'subtitles', label: 'DeepL key', help: 'Optional. Adds many more languages and translates existing subtitles. The subtitle text is then sent to DeepL. A key comes with a DeepL API account.', type: 'secret', default: '' },
 
   { key: 'audioLang', section: 'sound', label: 'Preferred sound language', help: 'Two-letter code, for example: de. Leave empty to use the film’s own choice.', type: 'text', default: '' },
   { key: 'maxVolume', section: 'sound', label: 'Loudest volume', help: 'Above 100% makes quiet films louder, but can distort.', type: 'choice', default: 200, options: [[100, '100%'], [200, '200%'], [300, '300%']] },
@@ -48,7 +51,9 @@ export const SETTINGS = [
 
   { key: 'saveDir', section: 'files', label: 'Save screenshots and clips in', type: 'folder', default: '' },
   { key: 'shotFormat', section: 'files', label: 'Screenshot format', type: 'choice', default: 'png', options: [['png', 'PNG, exact'], ['jpg', 'JPG, smaller']] },
-  { key: 'ytdlp', section: 'files', label: 'Location of yt-dlp', help: 'Only needed to play web pages, and only if Vespereel cannot find it by itself.', advanced: true, type: 'text', default: '' },
+  { key: 'webHeight', section: 'files', label: 'Largest picture for web video', type: 'choice', default: 1080, options: [[480, '480p'], [720, '720p'], [1080, '1080p'], [1440, '1440p'], [2160, '4K']] },
+  { key: 'webHelper', section: 'files', label: 'Web video helper', type: 'helper', default: null },
+  { key: 'ytdlp', section: 'files', label: 'Use my own yt-dlp', help: 'Only needed if you installed yt-dlp in an unusual place.', advanced: true, type: 'text', default: '' },
   { key: 'pluginsPage', section: 'plugins', label: 'Plugins', type: 'plugins', default: null },
 ];
 export const DEFAULTS = Object.fromEntries(SETTINGS.map((s) => [s.key, s.default]));
