@@ -34,7 +34,18 @@ class AppTest {
     @get:Rule val may: GrantPermissionRule = GrantPermissionRule.grant(*(if (Build.VERSION.SDK_INT >= 33) arrayOf("android.permission.READ_MEDIA_VIDEO", "android.permission.POST_NOTIFICATIONS") else arrayOf("android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE")))
     private val tools = InstrumentationRegistry.getInstrumentation(); private val context = tools.targetContext; private val app get() = context.app; private val device = UiDevice.getInstance(tools)
     private val shots = File(InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: context.getExternalFilesDir(null)!!.path).apply { mkdirs() }
-    private fun shot(name: String) { Thread.sleep(500); device.takeScreenshot(File(shots, "$name.png")) }
+    private fun shot(name: String) { Thread.sleep(500); device.takeScreenshot(File(shots, "$name.png")); if (name != "failed") layout(name) }
+    private class Box(val name: String, val b: android.graphics.Rect)
+    /** Writes down where everything is, and makes sure that no text or button lies outside the screen or on top of another. */
+    private fun layout(name: String) {
+        val o = java.io.ByteArrayOutputStream(); device.dumpWindowHierarchy(o); val w = device.displayWidth; val h = device.displayHeight; val all = mutableListOf<Box>()
+        for (m in Regex("<node[^>]*>").findAll(o.toString())) { val t = m.value; fun a(k: String) = Regex("\\b$k=\"([^\"]*)\"").find(t)?.groupValues?.get(1) ?: ""; if (a("package") != context.packageName) continue; val label = a("text").ifEmpty { a("content-desc") }; val (x, y, r, b) = Regex("-?\\d+").findAll(a("bounds")).map { it.value.toInt() }.toList(); if (label.isNotEmpty() && label !in setOf("Film", "Close") && r > x && b > y) all += Box(label, android.graphics.Rect(x, y, r, b)) }
+        note("$name, ${w}x$h: " + all.joinToString("; ") { "${it.name.replace('\n', '/').take(40)} [${it.b.left},${it.b.top} ${it.b.width()}x${it.b.height()}]" })
+        for (x in all) if (x.b.left < 0 || x.b.right > w || x.b.top < 0 || x.b.bottom > h) note("  OUTSIDE $name: ${x.name.take(40)}")
+        for ((i, x) in all.withIndex()) for (y in all.drop(i + 1)) { val c = android.graphics.Rect(x.b); if (x.name != y.name && c.intersect(y.b) && c.width() > 6 && c.height() > 6 && !x.b.contains(y.b) && !y.b.contains(x.b)) note("  OVERLAP $name: ${x.name.take(30)} / ${y.name.take(30)}") }
+    }
+    /** How many different colours the middle of the screen shows. A black picture has one. */
+    private fun colours(): Int { val b = tools.uiAutomation.takeScreenshot().copy(android.graphics.Bitmap.Config.ARGB_8888, false); return buildSet { for (i in 1..30) for (j in 1..20) { val p = b.getPixel(b.width * i / 32, b.height * (j + 6) / 32); add(Triple(android.graphics.Color.red(p) / 24, android.graphics.Color.green(p) / 24, android.graphics.Color.blue(p) / 24)) } }.size }
     private fun note(s: String) { Log.i("VespereelTest", s); File(shots, "notes.txt").appendText(s + "\n") }
     private fun until(what: String, ms: Long = 20000, f: () -> Boolean) { val end = System.currentTimeMillis() + ms; while (!f()) { if (System.currentTimeMillis() > end) { shot("failed"); fail("$what. Message: ${app.message.value}. Subtitles: ${app.live.state.value}. State: ${app.player.state.value}") }; Thread.sleep(100) } }
     private val now get() = app.player.state.value
@@ -65,7 +76,7 @@ class AppTest {
         device.findObject(By.textContains("Night Ferry")).click(); until("The film should play") { now.playing && now.time > 1 }
         assertEquals(36.0, now.duration, 1.0); assertEquals(2, now.tracks.count { it.type == "audio" }); assertEquals(1, now.tracks.count { it.type == "sub" }); assertEquals(listOf("The harbour", "Open water"), now.chapters.map { it.title })
         ui { app.player.seek(20.0) }; until("Jumping should work") { !now.seeking && now.time in 19.5..25.0 }
-        Thread.sleep(6000); controls(); shot("2-player"); tap("Subtitles"); device.wait(Until.hasObject(By.text("Make from sound")), 4000); shot("3-subtitles"); tap("English"); until("English subtitles should be on") { now.selected("sub") != null }; tap("Close"); ui { app.player.seek(17.0) }; Thread.sleep(1200); shot("4-film-subtitles")
+        Thread.sleep(6000); val seen = colours(); note("Colours in the picture: $seen"); assertTrue("The picture should be visible, but it has $seen colours", seen > 4); controls(); shot("2-player"); tap("Subtitles"); device.wait(Until.hasObject(By.text("Make from sound")), 4000); shot("3-subtitles"); tap("English"); until("English subtitles should be on") { now.selected("sub") != null }; tap("Close"); ui { app.player.seek(17.0) }; Thread.sleep(1200); shot("4-film-subtitles")
         controls(); tap("More"); Thread.sleep(500); shot("5-more"); device.pressBack(); Thread.sleep(300); device.pressBack(); assertTrue(device.wait(Until.hasObject(By.text("Continue watching")), 5000) || app.history.list.value.isNotEmpty())
         Thread.sleep(800); tap("Settings"); Thread.sleep(1500); shot("6-settings")
     }
