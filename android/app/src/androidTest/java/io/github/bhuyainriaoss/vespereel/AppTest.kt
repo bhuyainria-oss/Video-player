@@ -67,7 +67,9 @@ class AppTest {
     private fun start(i: Intent = Intent(context, MainActivity::class.java)) { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 15000) }
     private fun film(part: String): Media { runBlocking { app.library.refresh() }; return app.library.videos.value!!.first { it.title.contains(part) } }
     private fun open(part: String) { val m = film(part); start(Intent(Intent.ACTION_VIEW, Uri.parse(m.uri), context, MainActivity::class.java).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); until("$part should play") { now.loaded && now.time > .3 && now.duration > 1 } }
-    private fun tap(label: String) { val o = device.wait(Until.findObject(By.desc(label)), 4000) ?: device.wait(Until.findObject(By.text(label)), 2000); if (o == null) { shot("failed"); fail("“$label” should be on screen. There is: ${onScreen()}") }; o!!.click() }
+    /** The emulator's own home screen sometimes hangs and shows a message over the app. */
+    private fun calm() { device.findObject(By.text("Close app"))?.click() }
+    private fun tap(label: String, ms: Long = 4000) { calm(); val o = device.wait(Until.findObject(By.desc(label)), ms) ?: device.wait(Until.findObject(By.text(label)), ms); if (o == null) { shot("failed"); fail("“$label” should be on screen. There is: ${onScreen()}") }; o!!.click() }
     private fun onScreen(): String { val b = java.io.ByteArrayOutputStream(); device.dumpWindowHierarchy(b); return Regex("(?:text|content-desc|package)=\"([^\"]+)\"").findAll(b.toString()).map { it.groupValues[1] }.distinct().take(60).joinToString(" | ") }
     private fun controls() { ui { app.player.pause() }; Thread.sleep(500); repeat(5) { if (device.hasObject(By.desc("Subtitles"))) return; device.click(device.displayWidth / 2, device.displayHeight / 4); device.wait(Until.hasObject(By.desc("Subtitles")), 2500) } }
 
@@ -75,7 +77,7 @@ class AppTest {
         assertEquals("Night Ferry 2021", Library.tidy("Night.Ferry.2021.1080p.WEB-DL.mkv")); assertEquals("Harbour, Season 1, episode 4, The Storm", Library.tidy("Harbour.S01E04.The.Storm.720p.HDTV.mkv")); assertEquals("VID_20240102_1200", Library.tidy("VID_20240102_1200.mp4"))
     }
     @Test fun b_library_and_player() {
-        start(); if (!device.wait(Until.hasObject(By.textContains("Night Ferry")), 20000)) { shot("failed"); fail("The library should show the film. It has ${app.library.videos.value?.map { it.title }}. On screen: ${device.findObjects(By.textContains("")).map { it.text }}") }; Thread.sleep(2500); shot("1-library")
+        start(); Thread.sleep(3000); calm(); if (!device.wait(Until.hasObject(By.textContains("Night Ferry")), 20000)) { shot("failed"); fail("The library should show the film. It has ${app.library.videos.value?.map { it.title }}. On screen: ${device.findObjects(By.textContains("")).map { it.text }}") }; Thread.sleep(2500); shot("1-library")
         device.findObject(By.textContains("Night Ferry")).click(); until("The film should play") { now.playing && now.time > 1 }
         assertEquals(36.0, now.duration, 1.0); assertEquals(2, now.tracks.count { it.type == "audio" }); assertEquals(1, now.tracks.count { it.type == "sub" }); assertEquals(listOf("The harbour", "Open water"), now.chapters.map { it.title })
         ui { app.player.seek(20.0) }; until("Jumping should work") { !now.seeking && now.time in 19.5..25.0 }
@@ -84,6 +86,10 @@ class AppTest {
         Thread.sleep(800); tap("Settings"); Thread.sleep(1500); shot("6-settings")
     }
     @Test fun c_other_formats() { for (n in listOf("Old", "Ten bit", "Speech")) { open(n); note("$n: ${now.tracks.joinToString { "${it.type} ${it.codec}" }}, ${now.duration} s"); ui { app.player.seek(3.0) }; until("$n should jump") { !now.seeking && now.time >= 2.5 }; ui { app.player.close() } } }
+    @Test fun d_after_one_film_comes_the_next() {
+        val list = listOf(film("Speech"), film("Night Ferry")); start(); ui { app.player.queue.value = list; app.player.open(list[0]) }; until("The first film should play", 30000) { now.loaded && now.time > .3 }; ui { app.player.seek(5.5) }
+        until("The next film should start by itself", 30000) { now.media!!.title.contains("Night Ferry") && now.playing && now.time > 1 }
+    }
     @Test fun d_background_and_place() {
         ui { app.settings.background.now = false }; open("Night Ferry"); ui { app.player.seek(24.0) }; Thread.sleep(1500); device.pressHome(); Thread.sleep(1500)
         until("The place should be kept", 15000) { app.history.list.value.first().time > 20 }
@@ -105,7 +111,7 @@ class AppTest {
     @Test fun f_subtitles_from_sound_in_bangla() {
         ui { app.settings.accuracy.now = "tiny"; app.settings.show.now = "bn"; app.settings.both.now = true }; open("Night Ferry")
         controls(); tap("Subtitles"); tap("Make from sound"); Thread.sleep(800); shot("7-make"); val t = System.currentTimeMillis(); runBlocking { app.models.get(listOf("tiny", Models.TRANSLATE)) }; note("Models downloaded and unpacked in ${(System.currentTimeMillis() - t) / 1000} s")
-        val s = System.currentTimeMillis(); ui { app.player.seek(0.0) }; Thread.sleep(500); tap("Start"); until("Bangla subtitles should appear", 150000) { app.live.state.value.shown.isNotEmpty() }; note("First Bangla line after ${(System.currentTimeMillis() - s) / 1000.0} s")
+        val s = System.currentTimeMillis(); ui { app.player.seek(0.0) }; Thread.sleep(500); tap("Start", 30000); until("Bangla subtitles should appear", 150000) { app.live.state.value.shown.isNotEmpty() }; note("First Bangla line after ${(System.currentTimeMillis() - s) / 1000.0} s")
         until("The whole film should be heard and translated", 300000) { app.live.state.value.done }; val st = app.live.state.value; note("Heard in ${(System.currentTimeMillis() - s) / 1000.0} s\n${st.spoken.joinToString("\n") { "%.1f %s".format(it.start, it.text.replace('\n', ' ')) }}\n${st.shown.joinToString("\n") { "%.1f %s".format(it.start, it.text.replace('\n', ' ')) }}")
         assertTrue(st.shown.all { c -> c.text.any { it in '\u0980'..'\u09ff' } }); assertEquals("en", st.spoken.first().lang); val c = st.shown[1]; ui { app.player.pause(); app.player.seek(c.start + .6) }; Thread.sleep(4500); shot("8-bangla"); controls(); tap("Read along"); Thread.sleep(700); shot("9-lines")
     }

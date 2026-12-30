@@ -76,7 +76,10 @@ class Player(private val context: Context) : MPVLib.EventObserver {
         state.value = PlayerState(media = m, paused = false, waiting = true, speed = state.value.speed)
         load(m, startAt); focus(true)
     }
+    /** mpv pauses by itself when a film ends, so whether the next one plays is decided once it has loaded. */
+    private var wanted = true
     private fun load(m: Media, startAt: Double) {
+        wanted = true
         after = {
             m.sound?.let { run { command(arrayOf("audio-add", it, "select")) } }
             m.subtitles.forEach { s -> run { command(arrayOf("sub-add", s.url, "auto", s.title, s.lang)) } }
@@ -119,8 +122,8 @@ class Player(private val context: Context) : MPVLib.EventObserver {
     fun keepPlace() { val s = state.value; val m = s.media ?: return; if (s.loaded && s.duration > 0) context.app.history.keep(m, s.time, s.duration) }
 
     // Controls --------------------------------------------------------------
-    fun play() { if (state.value.ended) seek(0.0); focus(true); run { setPropertyBoolean("pause", false) } }
-    fun pause() { run { setPropertyBoolean("pause", true) }; keepPlace() }
+    fun play() { wanted = true; if (state.value.ended) seek(0.0); focus(true); run { setPropertyBoolean("pause", false) } }
+    fun pause() { wanted = false; run { setPropertyBoolean("pause", true) }; keepPlace() }
     fun toggle() = if (state.value.playing) pause() else play()
     fun seek(t: Double, exact: Boolean = true) {
         val to = t.coerceIn(0.0, state.value.duration.takeIf { it > 0 } ?: t.coerceAtLeast(0.0))
@@ -158,7 +161,7 @@ class Player(private val context: Context) : MPVLib.EventObserver {
     // What mpv says ---------------------------------------------------------
     override fun event(eventId: Int) {
         when (eventId) {
-            MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> main.post { state.update { it.copy(loaded = true, waiting = false) }; after?.invoke(); after = null; subtitleSize(context.app.settings.subtitleSize.now) }
+            MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> main.post { state.update { it.copy(loaded = true, waiting = false) }; run { setPropertyBoolean("pause", !wanted) }; after?.invoke(); after = null; subtitleSize(context.app.settings.subtitleSize.now) }
         }
     }
     override fun eventEndFile(reason: Int, error: Int) {
