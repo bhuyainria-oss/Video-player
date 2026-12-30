@@ -44,7 +44,7 @@ class LiveSubtitles(private val app: App) {
             if (mine == round) {
                 state.update { it.copy(spoken = merge(it.spoken, listOf(cue)), upTo = maxOf(it.upTo, cue.end)) }
                 // A sentence is worth waiting for, but not for long.
-                if (s.to != null) { val full = synchronized(queue) { queue += cue; queue.size >= 4 || cue.text.trimEnd().lastOrNull() in ".!?…。！？।" }; if (full) flush() }
+                if (s.to != null) { val full = synchronized(queue) { queue += cue; queue.size >= 4 || cue.text.trimEnd().takeLast(1).let { it.isNotEmpty() && it in ".!?…。！？।" } }; if (full) flush() }
             }
         }, { t -> if (mine == round) state.update { it.copy(upTo = t) } }, { e -> if (mine == round) { flush(); state.update { it.copy(working = false) }; if (e != null) { app.message.value = "Making subtitles stopped. ${e.message ?: ""}".trim(); stop() } } }).also { it.start() }
         start = at

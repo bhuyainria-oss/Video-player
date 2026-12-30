@@ -30,7 +30,7 @@ android {
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     packaging {
-        jniLibs { useLegacyPackaging = true; pickFirsts += "**/libc++_shared.so" } // yt-dlp's Python starts from the unpacked libraries
+        jniLibs { useLegacyPackaging = true; pickFirsts += "**/libc++_shared.so"; excludes += setOf("lib/x86/**", "lib/armeabi-v7a/**") } // yt-dlp's Python starts from the unpacked libraries
         resources { excludes += setOf("META-INF/*.md", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/DEPENDENCIES") }
     }
     lint { checkReleaseBuilds = false }
