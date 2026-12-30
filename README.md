@@ -1,6 +1,6 @@
 # Vespereel
 
-A video player for Mac and Windows. Its timeline is drawn in the film's own colours, so you can see the night scene or the desert before you jump to it.
+A video player for Mac, Windows and Android. Its timeline is drawn in the film's own colours, so you can see the night scene or the desert before you jump to it.
 
 ![Vespereel playing a film, with the timeline drawn in the colours of each scene](docs/images/player.jpg)
 
@@ -41,6 +41,14 @@ The app is not signed with a paid developer certificate, so both systems warn yo
 - **Mac:** move the app to Applications and open it once. Then go to System Settings, Privacy and Security, and choose *Open Anyway*.
 - **Windows:** choose *More info*, then *Run anyway*.
 
+## Android
+
+For phones and tablets with Android 8 or newer and a 64-bit ARM processor, which covers nearly every phone since about 2018. Take `vespereel-android` from the newest successful run under [Actions](https://github.com/bhuyainria-oss/Video-player/actions/workflows/build.yml), unzip it and open the APK on the phone.
+
+It plays the same kinds of files, opens web pages (share a link to Vespereel from any app; yt-dlp is built in and keeps itself up to date), makes subtitles from sound and translates between the same 33 languages. It also has gestures for volume, brightness and place, a small window, background playback and a sleep timer.
+
+Not on Android yet: playing on a TV, plugins, film artwork, subtitle search, and saving clips.
+
 ## Known limits
 
 - AirPlay and Roku are not supported. Use DLNA or Chromecast, or mirror your screen.
@@ -50,6 +58,8 @@ The app is not signed with a paid developer certificate, so both systems warn yo
 - Subtitles made from sound contain mistakes, above all in names, songs and fast speech. "Most accurate" needs about 2 GB of free memory, translating about 1 GB.
 - Copy-protected services such as Netflix, and videos that need you to be signed in, do not play.
 - Casting was tested against simulated TVs, not yet against real ones.
+- On Android, making subtitles and translating need a recent phone with at least 6 GB of memory. The app is tested on an emulated phone, not yet on a real one.
+- On Android, translated subtitles of a film appear a few seconds late after a jump.
 - When a website drops the connection, Vespereel reconnects and carries on at the same second. After several failed tries it says so.
 - Websites change often. When one stops working, an update of yt-dlp usually repairs it. Some sites do not allow watching outside their own site; check their terms.
 

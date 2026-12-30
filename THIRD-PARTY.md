@@ -17,3 +17,15 @@
 | [Sofia Sans](https://github.com/lettersoup/Sofia-Sans) | Typeface | OFL-1.1 |
 
 Artwork and details come from [TVmaze](https://www.tvmaze.com) (CC BY-SA) and [TMDB](https://www.themoviedb.org) when you turn them on. This product uses the TMDB API but is not endorsed or certified by TMDB. Subtitle search uses [OpenSubtitles](https://www.opensubtitles.com).
+
+## Android app
+
+The code in `android/` is under the [GNU General Public License, version 3](android/LICENSE), because it is built on parts with that licence. The Android app also uses the listening and translating models, ONNX Runtime and Sofia Sans from the list above.
+
+| What | Used for | Licence |
+| --- | --- | --- |
+| [libmpv for Android](https://github.com/jarnedemeulemeester/libmpv-android) with mpv and FFmpeg | Playing films | GPL-3.0-or-later |
+| [youtubedl-android](https://github.com/yausername/youtubedl-android) with Python and QuickJS | Running yt-dlp | GPL-3.0 |
+| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | Recognising speech | Apache-2.0 |
+| [Apache Commons Compress](https://commons.apache.org/proper/commons-compress/) | Unpacking the models | Apache-2.0 |
+| [AndroidX and Jetpack Compose](https://developer.android.com/jetpack/androidx) | Interface | Apache-2.0 |

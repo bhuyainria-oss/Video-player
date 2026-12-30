@@ -66,7 +66,7 @@ class LibraryActions(val play: (Media, List<Media>) -> Unit, val resume: (Histor
                     }
                 }
                 if (shown.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Hint(if (search.isNotEmpty()) "No video matches “$search”." else "There are no videos on this phone yet. Open a link, or copy some films over.", Modifier.padding(vertical = 24.dp)) }
-                items(shown, { it.uri }) { m -> val past = history.find { it.key == m.key }; Card(m, Modifier, clock(m.duration), past?.let { if (it.duration > 0) (it.time / it.duration).toFloat() else 0f }) { act.play(m, shown) } }
+                items(shown, { it.uri }) { m -> val past = history.find { it.key == m.key }; Card(m, Modifier, if (m.duration > 0) clock(m.duration) else m.folder, past?.let { if (it.duration > 0) (it.time / it.duration).toFloat() else 0f }) { act.play(m, shown) } }
             }
         }
         Row(Modifier.fillMaxWidth().background(look.deep).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp)) { Btn("Open file", Modifier.weight(1f), "folder", onClick = act.openFile); Btn("Open link", Modifier.weight(1f), "link", onClick = act.openLink) }
