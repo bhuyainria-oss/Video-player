@@ -39,7 +39,10 @@ class AppTest {
     /** Writes down where everything is, and makes sure that no text or button lies outside the screen or on top of another. */
     private fun layout(name: String) {
         val o = java.io.ByteArrayOutputStream(); device.dumpWindowHierarchy(o); val w = device.displayWidth; val h = device.displayHeight; val all = mutableListOf<Box>()
-        for (m in Regex("<node[^>]*>").findAll(o.toString())) { val t = m.value; fun a(k: String) = Regex("\\b$k=\"([^\"]*)\"").find(t)?.groupValues?.get(1) ?: ""; if (a("package") != context.packageName) continue; val label = a("text").ifEmpty { a("content-desc") }; val (x, y, r, b) = Regex("-?\\d+").findAll(a("bounds")).map { it.value.toInt() }.toList(); if (label.isNotEmpty() && label !in setOf("Film", "Close") && r > x && b > y) all += Box(label, android.graphics.Rect(x, y, r, b)) }
+        for (m in Regex("<node[^>]*>").findAll(o.toString())) {
+            val t = m.value
+            fun a(k: String) = Regex("\\b$k=\"([^\"]*)\"").find(t)?.groupValues?.get(1) ?: ""
+            if (a("package") != context.packageName) continue; val label = a("text").ifEmpty { a("content-desc") }; val (x, y, r, b) = Regex("-?\\d+").findAll(a("bounds")).map { it.value.toInt() }.toList(); if (label.isNotEmpty() && label !in setOf("Film", "Close") && r > x && b > y) all += Box(label, android.graphics.Rect(x, y, r, b)) }
         note("$name, ${w}x$h: " + all.joinToString("; ") { "${it.name.replace('\n', '/').take(40)} [${it.b.left},${it.b.top} ${it.b.width()}x${it.b.height()}]" })
         for (x in all) if (x.b.left < 0 || x.b.right > w || x.b.top < 0 || x.b.bottom > h) note("  OUTSIDE $name: ${x.name.take(40)}")
         for ((i, x) in all.withIndex()) for (y in all.drop(i + 1)) { val c = android.graphics.Rect(x.b); if (x.name != y.name && c.intersect(y.b) && c.width() > 6 && c.height() > 6 && !x.b.contains(y.b) && !y.b.contains(x.b)) note("  OVERLAP $name: ${x.name.take(30)} / ${y.name.take(30)}") }
