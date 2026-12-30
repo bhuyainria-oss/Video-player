@@ -16,7 +16,7 @@ The name joins *vesper*, evening, and *reel*.
 
 **Subtitles.** Up to three at once, each with its own place and timing. Original styling is kept. You can search what was said, click a line to go there, have lines read aloud, and find subtitles through OpenSubtitles.
 
-**Subtitles from sound.** When a film has none, Vespereel listens and writes them, on your computer and offline after one download. It can show them in English from many spoken languages, and go between English and German, French or Spanish, with both languages on screen if you like. With your own DeepL key it reaches many more languages and translates subtitles a film already has.
+**Subtitles from sound, in your language.** When a film has none, Vespereel listens and writes them. It then translates between 33 languages in any direction, with both languages on screen if you like, and does the same for subtitles a film already has. All of this runs on your computer and works offline after one download. DeepL can be used instead, with your own key.
 
 **Web video.** Paste a link. Vespereel finds the video on many pages by itself. For the rest it can download the free helper [yt-dlp](https://github.com/yt-dlp/yt-dlp), check it, and keep it up to date.
 
@@ -32,7 +32,7 @@ The name joins *vesper*, evening, and *reel*.
 
 ## Install
 
-Open the [latest build](https://github.com/bhuyainria-oss/Video-player/actions/workflows/build.yml), choose the newest run with a green tick, and download the file for your computer under *Artifacts*. You need to be signed in to GitHub. The Mac version needs Apple silicon (M1 or later) and macOS 13 or newer.
+Open the [latest build](https://github.com/bhuyainria-oss/Video-player/actions/workflows/build.yml), choose the newest run with a green tick, and download the file for your computer under *Artifacts*. You need to be signed in to GitHub. The Mac version needs Apple silicon (M1 or later) and macOS 13 or newer; translating needs macOS 14.
 
 The Windows version is tested automatically on Windows. The Mac version uses the same code, but its checks have not run on a real Mac yet.
 
@@ -47,7 +47,7 @@ The app is not signed with a paid developer certificate, so both systems warn yo
 - Blu-ray and DVD discs with copy protection do not play, and disc menus are not shown.
 - Dolby Vision without an HDR10 base shows wrong colours when it has to be converted. Dolby and DTS sound is decoded, not passed through to a receiver.
 - 4K video that has to be converted needs a graphics card with a video encoder. Without one it is reduced to 1080p.
-- Subtitles made from sound contain mistakes, above all in names, songs and fast speech. "Most accurate" needs about 2 GB of free memory.
+- Subtitles made from sound contain mistakes, above all in names, songs and fast speech. "Most accurate" needs about 2 GB of free memory, translating about 1 GB.
 - Copy-protected services such as Netflix, and videos that need you to be signed in, do not play.
 - Casting was tested against simulated TVs, not yet against real ones.
 - Websites change often. When one stops working, an update of yt-dlp usually repairs it. Some sites do not allow watching outside their own site; check their terms.

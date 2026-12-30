@@ -20,7 +20,8 @@ import { Captions } from './captions.js';
 import { resolveLink } from './links.js';
 import { WebHelper } from './web-helper.js';
 import { targets, usage, translateLines } from './translate.js';
-import { captionPlan } from '../shared/languages.js';
+import { Translator } from './translator.js';
+import { captionPlan, LOCAL } from '../shared/languages.js';
 import { tidyRolling, parseSubtitles } from './subtitle-parse.js';
 import { syncFolder } from './sync.js';
 import { DEFAULTS, clean } from '../shared/settings.js';
@@ -42,7 +43,7 @@ app.commandLine.appendSwitch('disable-component-update'); // the app only goes o
 app.on('session-created', (s) => { s.setSpellCheckerDictionaryDownloadURL('http://127.0.0.1:9/'); s.setSpellCheckerLanguages([]); s.setSpellCheckerEnabled(false); });
 
 const data = (f) => path.join(app.getPath('userData'), f);
-let win; let settings; let state; let library; let art; let server; let caster; let tools; let plugins; let captions; let web;
+let win; let settings; let state; let library; let art; let server; let caster; let tools; let plugins; let captions, translator; let web;
 const media = new Map(); let playerCaps = {}; let waitingFiles = []; let ready = false; let blocker = null; let miniFrom = null;
 const notify = (name, value) => { if (win && !win.isDestroyed()) win.webContents.send('event', name, value); };
 
@@ -218,11 +219,11 @@ const api = {
 
   'captions.models': () => captions.models(),
   'captions.download': (id) => captions.download(id),
-  'captions.remove': (id) => captions.remove(id),
-  'captions.start': (id, o) => { const m = need(id); const plan = captionPlan({ ...o, quality: setting('capModel'), translator: !!setting('deeplKey') }); if (plan.problem) throw new Error('These languages cannot be combined yet.'); captions.start({ source: m.extraAudio ?? m.source, info: m.extraAudio ? { audio: [{ index: 0 }] } : m.info, audio: m.extraAudio ? 0 : o.audio, from: o.from, steps: plan.steps }); return plan; },
-  'translate.targets': () => (setting('deeplKey') ? targets(setting('deeplKey')) : []),
-  'translate.usage': () => usage(setting('deeplKey')),
-  'translate.lines': (lines, o) => { const key = setting('deeplKey'); if (!key) throw Object.assign(new Error('Add a DeepL key in Settings to translate into this language.'), { code: 'NEEDS_DEEPL' }); return translateLines(lines, { ...o, key }); },
+  'captions.remove': (id) => { if (id === 'translate') translator.stop(); return captions.remove(id); },
+  'captions.start': (id, o) => { const m = need(id); const plan = captionPlan({ ...o, quality: setting('capModel'), translator: setting('translator') }); if (plan.problem) throw new Error('These languages cannot be combined yet.'); captions.start({ source: m.extraAudio ?? m.source, info: m.extraAudio ? { audio: [{ index: 0 }] } : m.info, audio: m.extraAudio ? 0 : o.audio, from: o.from, steps: plan.steps }); return plan; },
+  'translate.targets': () => { if (setting('translator') === 'local') return Object.keys(LOCAL).map((code) => ({ code })); if (!setting('deeplKey')) throw Object.assign(new Error('Add your DeepL key in Settings, or translate on this computer.'), { code: 'NEEDS_DEEPL' }); return targets(setting('deeplKey')); },
+  'translate.usage': () => (setting('translator') === 'local' ? null : usage(setting('deeplKey'))),
+  'translate.lines': async (lines, o) => { if (setting('translator') === 'deepl') return translateLines(lines, { ...o, key: setting('deeplKey') }); if (!(await captions.has('translate'))) throw Object.assign(new Error('The translator is not downloaded yet.'), { code: 'NEEDS_MODEL' }); return translator.lines(lines, o); },
   'web.status': () => web.status(), 'web.install': () => web.install(), 'web.remove': () => web.remove(),
   'captions.at': (t) => captions.at(t),
   'captions.stop': () => captions.stop(),
@@ -287,7 +288,7 @@ else {
     art = new ArtCache(data('cache/art')); library = new Library(new JsonStore(data('library.json')), art); library.on('change', () => notify('library', library.snapshot()));
     library.on('scanned', () => { if (setting('online')) enrich(library, { tmdbKey: setting('tmdbKey') }, (done, total) => notify('library.enrich', { done, total })).catch(() => {}); });
     server = await new MediaServer({ origin: ORIGIN }).listen();
-    caster = new Caster(notify); tools = new Tools(notify); captions = new Captions(data('speech'), notify); web = new WebHelper(data('helpers'), { notify, custom: () => setting('ytdlp') });
+    caster = new Caster(notify); tools = new Tools(notify); captions = new Captions(data('speech'), notify); translator = new Translator(() => captions.folder('translate')); web = new WebHelper(data('helpers'), { notify, custom: () => setting('ytdlp') });
     plugins = new Plugins({ bundled: path.join(root, 'plugins'), installed: data('plugins'), store: state });
     protocol.handle('app', serveApp); protocol.handle('plugin', (r) => plugins.serve(r.url));
     const allow = new Set(['fullscreen', 'media', 'display-capture', 'speaker-selection', 'local-fonts']);
@@ -302,5 +303,5 @@ else {
     app.on('activate', () => { if (!win) createWindow(); });
   });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-  app.on('before-quit', () => { settings?.flush(); state?.flush(); library?.store.flush(); captions?.stop(); caster?.stop(); killAll(); });
+  app.on('before-quit', () => { settings?.flush(); state?.flush(); library?.store.flush(); captions?.stop(); translator?.stop(); caster?.stop(); killAll(); });
 }

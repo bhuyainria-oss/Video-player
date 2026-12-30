@@ -28,7 +28,7 @@ npx electron-builder --mac dir "--$arch" -c.npmRebuild=false --publish never
 app="dist/mac-arm64/Vespereel.app"
 
 # Programs inside Resources are signed first, then the app around them.
-find "$app/Contents/Resources" -type f \( -path '*/engine/*' -o -name '*.node' -o -name '*.dylib' \) -print0 | while IFS= read -r -d '' f; do "$sign" sign "$f" >/dev/null 2>&1; done
+find "$app/Contents/Resources" -type f \( -path '*/engine/*' -o -name '*.node' -o -name '*.dylib' \) -print0 | while IFS= read -r -d '' f; do "$sign" sign "$f" >/dev/null 2>"$work/err" || { echo "Could not sign $f"; cat "$work/err"; exit 1; }; done
 "$sign" sign "$app" 2>&1 | tail -1
 
 version="$(node -p "require('./package.json').version")"; out="$root/dist/Vespereel-$version-mac-$arch.zip"; rm -f "$out"

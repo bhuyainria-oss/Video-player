@@ -1,3 +1,4 @@
+import { LOCAL, languageName } from './languages.js';
 // Every setting in one place. The settings page and its search are built from this list.
 const yes = { type: 'switch', default: true };
 const no = { type: 'switch', default: false };
@@ -28,10 +29,11 @@ export const SETTINGS = [
   { key: 'subColour', section: 'subtitles', label: 'Text colour', type: 'colour', default: '#ffffff' },
   { key: 'subBack', section: 'subtitles', label: 'Background', type: 'choice', default: 'outline', options: [['outline', 'Outline'], ['box', 'Dark box'], ['none', 'None']] },
   { key: 'osKey', section: 'subtitles', label: 'OpenSubtitles key', help: 'Needed to search for subtitles. A free key comes with an account at opensubtitles.com.', type: 'secret', default: '' },
-  { key: 'capModel', section: 'subtitles', label: 'Accuracy when making subtitles', help: 'Subtitles are made on this computer. The sound is never sent anywhere.', type: 'choice', default: 'tiny', options: [['tiny', 'Fast'], ['base', 'Balanced'], ['turbo', 'Most accurate']] },
-  { key: 'capShow', section: 'subtitles', label: 'My subtitle language', help: 'Used when Vespereel makes or translates subtitles. Two-letter code, for example: de. Leave empty to keep the spoken language.', type: 'text', default: '' },
+  { key: 'capModel', section: 'subtitles', label: 'Accuracy when making subtitles', help: 'Subtitles are made on this computer. The sound is never sent anywhere.', type: 'choice', default: 'base', options: [['tiny', 'Fast'], ['base', 'Balanced'], ['turbo', 'Most accurate']] },
+  { key: 'capShow', section: 'subtitles', label: 'My subtitle language', help: 'Suggested whenever Vespereel makes or translates subtitles.', type: 'choice', default: '', options: [['', 'The spoken language'], ...Object.keys(LOCAL).map((c) => [c, languageName(c)]).sort((a, b) => a[1].localeCompare(b[1]))] },
   { key: 'capAuto', section: 'subtitles', label: 'Make subtitles when a film has none', help: 'Starts by itself once the listening model has been downloaded.', ...no },
-  { key: 'deeplKey', section: 'subtitles', label: 'DeepL key', help: 'Optional. Adds many more languages and translates existing subtitles. The subtitle text is then sent to DeepL. A key comes with a DeepL API account.', type: 'secret', default: '' },
+  { key: 'translator', section: 'subtitles', label: 'Translate with', help: 'On this computer: 33 languages, offline and private. DeepL is an online service that needs a key and receives the subtitle text.', type: 'choice', default: 'local', options: [['local', 'This computer'], ['deepl', 'DeepL']] },
+  { key: 'deeplKey', section: 'subtitles', label: 'DeepL key', help: 'Only needed when you translate with DeepL. It comes with a DeepL API account.', type: 'secret', default: '', advanced: true },
 
   { key: 'audioLang', section: 'sound', label: 'Preferred sound language', help: 'Two-letter code, for example: de. Leave empty to use the film’s own choice.', type: 'text', default: '' },
   { key: 'maxVolume', section: 'sound', label: 'Loudest volume', help: 'Above 100% makes quiet films louder, but can distort.', type: 'choice', default: 200, options: [[100, '100%'], [200, '200%'], [300, '300%']] },

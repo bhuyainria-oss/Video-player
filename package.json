@@ -23,9 +23,11 @@
   "dependencies": {
     "@fontsource-variable/sofia-sans": "6.0.0",
     "@fontsource-variable/sofia-sans-extra-condensed": "6.0.0",
+    "@huggingface/tokenizers": "0.3.0",
     "bonjour-service": "1.4.4",
     "chardet": "2.2.3",
     "jassub": "1.8.8",
+    "onnxruntime-node": "1.31.1",
     "sherpa-onnx-node": "2.0.4"
   },
   "build": {
@@ -40,10 +42,12 @@
       "build/icon.png",
       "package.json",
       "!node_modules/@fontsource-variable/*/{*.css,*.scss,scss}",
-      "!node_modules/**/*.{md,map,ts}"
+      "!node_modules/**/*.{md,map,ts}",
+      "!node_modules/onnxruntime-node/{lib,script}/**"
     ],
     "asarUnpack": [
-      "node_modules/sherpa-onnx*/**"
+      "node_modules/sherpa-onnx*/**",
+      "node_modules/onnxruntime-node/bin/**"
     ],
     "extraResources": [
       {
@@ -97,6 +101,11 @@
           "from": "vendor/darwin-${arch}",
           "to": "engine"
         }
+      ],
+      "files": [
+        "package.json",
+        "!node_modules/onnxruntime-node/bin/napi-v6/{linux,win32}/**",
+        "!node_modules/onnxruntime-node/bin/napi-v6/darwin/arm64/libonnxruntime.1.*.*.dylib"
       ]
     },
     "win": {
@@ -110,6 +119,11 @@
           "from": "vendor/win32-${arch}",
           "to": "engine"
         }
+      ],
+      "files": [
+        "package.json",
+        "!node_modules/onnxruntime-node/bin/napi-v6/{linux,darwin}/**",
+        "!node_modules/onnxruntime-node/bin/napi-v6/win32/arm64/**"
       ]
     },
     "nsis": {
@@ -128,6 +142,11 @@
           "from": "vendor/linux-${arch}",
           "to": "engine"
         }
+      ],
+      "files": [
+        "package.json",
+        "!node_modules/onnxruntime-node/bin/napi-v6/{darwin,win32}/**",
+        "!node_modules/onnxruntime-node/bin/napi-v6/linux/arm64/**"
       ]
     }
   },

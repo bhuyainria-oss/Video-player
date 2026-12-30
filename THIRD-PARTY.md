@@ -7,7 +7,9 @@
 | [JASSUB](https://github.com/ThaUnknown/jassub) and libass | Drawing styled subtitles | LGPL-2.1-or-later AND others, see `node_modules/jassub/dist/COPYRIGHT` |
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | Live captions | Apache-2.0 |
 | [Whisper](https://github.com/openai/whisper) and [Silero VAD](https://github.com/snakers4/silero-vad) models | Live captions. Downloaded only when you start captions for the first time. | MIT |
-| [Canary 180M Flash](https://huggingface.co/nvidia/canary-180m-flash) by NVIDIA | Subtitles between English and German, French or Spanish. Downloaded when first used. | CC-BY-4.0 |
+| [VoxNexus-MT 0.6B](https://huggingface.co/voxnexusai/VoxNexus-MT-0.6B) | Translating subtitles on your computer. Downloaded when first used. | VoxNexus MT Community License 1.0 and Gemma Terms of Use. Free for personal, non-commercial use. A business must register with VoxNexus first and show “Powered by VoxNexus”. |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime) | Runs the translator | MIT |
+| [@huggingface/tokenizers](https://github.com/huggingface/tokenizers.js) | Prepares text for the translator | Apache-2.0 |
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Finding videos on websites. A separate program, downloaded from its project when you agree. | Unlicense, its packaged versions also contain GPL-3.0-or-later parts |
 | [bonjour-service](https://github.com/onlxltd/bonjour-service) | Finding Chromecasts | MIT |
 | [chardet](https://github.com/runk/node-chardet) | Reading old subtitle files | MIT |
