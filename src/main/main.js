@@ -21,7 +21,7 @@ import { resolveLink } from './links.js';
 import { WebHelper } from './web-helper.js';
 import { targets, usage, translateLines } from './translate.js';
 import { Translator } from './translator.js';
-import { captionPlan, LOCAL } from '../shared/languages.js';
+import { captionPlan, listener, LOCAL } from '../shared/languages.js';
 import { tidyRolling, parseSubtitles } from './subtitle-parse.js';
 import { syncFolder } from './sync.js';
 import { DEFAULTS, clean } from '../shared/settings.js';
@@ -83,13 +83,18 @@ async function openMedia(input) {
   if (!info) try { if (link.candidates) throw new Error('none'); info = await probe(source); } catch { throw new Error(file ? 'This file could not be read. It may be damaged, or not a video or sound file.' : 'The link did not lead to a video that can be played.'); }
   if (!info.video && !info.audio.length) throw new Error('There is no picture or sound in this file.');
   const lib = library.items[id]; const name = lib ?? (file ? parseName(file) : { kind: 'link', title: link.title });
-  const m = { ...name, id, path: file, source, info, extraAudio: link.extraAudio ?? null, live: link.live || !info.duration, webSubs: (link.subs ?? []).map((x, i) => ({ ...x, key: `web:${i}` })), by: link.by, chapters: (link.chapters?.length ? link.chapters : info.chapters), fp: file ? await fingerprint(file) : idOf(input) };
+  const m = { ...name, id, path: file, source, info, extraAudio: link.extraAudio ?? null, live: link.live || !info.duration, webSubs: (link.subs ?? []).map((x, i) => ({ ...x, key: `web:${i}` })), by: link.by, chapters: (link.chapters?.length ? link.chapters : info.chapters), fp: file ? await fingerprint(file) : idOf(input), link: file ? null : input };
   if (name.kind === 'episode') { const ep = library.store.data.shows[name.show]?.episodes?.[`${name.season}x${name.episode}`]; m.title = ep?.title ?? name.title; m.subtitle = `${name.show}, season ${name.season}, episode ${name.episode}`; }
   else m.subtitle = name.kind === 'link' ? (link.by || (/^https?:/.test(input) ? new URL(input).hostname.replace(/^www\./, '') : '')) : name.kind === 'music' ? (info.artist ?? '') : name.year ? String(name.year) : '';
   if (name.kind === 'music' && info.title) m.title = info.title;
   if (!info.video && info.cover && file) { m.art = `cover-${id}.jpg`; if (!(await art.has(m.art))) await art.put(m.art, await coverArt(file)).catch(() => { m.art = null; }); }
   media.set(id, m); if (media.size > 40) media.delete(media.keys().next().value);
   return publicMedia(m);
+}
+/** Addresses from websites expire. This asks the page for a new one, for the picture and the sound alike. */
+function renewLink(m) {
+  if (!m.link) return Promise.resolve(null); if (m.renewing && Date.now() - m.renewed < 20000) return m.renewing; m.renewed = Date.now();
+  return (m.renewing = resolveLink(m.link, { helper: web, height: setting('webHeight') }).then((l) => { const c = l.candidates?.[0]; if (!c) return null; m.source = c.source; m.extraAudio = c.extraAudio ?? null; return m.extraAudio ?? m.source; }));
 }
 const subDir = (m) => data(`cache/subs/${m.fp}`);
 function extraction(m) { m.extracting ??= (async () => { const dir = subDir(m); if (!(await access(path.join(dir, 'done')).then(() => true, () => false))) { await subs.extractEmbedded(m.source, m.info, dir); await (await import('node:fs/promises')).writeFile(path.join(dir, 'done'), ''); } })().catch((e) => { m.extracting = null; throw e; }); return m.extracting; }
@@ -153,6 +158,7 @@ const api = {
     const m = need(id); const caps = await engineCaps(); if (m.streamId) server.dropStream(m.streamId);
     const auto = caps.encoder === 'libx264' && m.info.video?.height > 1080 ? 1080 : 0;
     const o = { audio: opts.audio ?? 0, burn: opts.burn ?? undefined, force: opts.force, audioDelay: Number(opts.audioDelay) || 0, sdr: setting('hdr') === 'sdr', deinterlace: setting('deinterlace'), remote: !m.path, extraAudio: m.extraAudio ?? undefined };
+    if (opts.renew) { await renewLink(m).catch(() => {}); if (m.extraAudio) o.extraAudio = m.extraAudio; }
     const plan = decide(m.info, o, playerCaps);
     if (plan.mode === 'direct') return { mode: 'direct', why: '', url: server.url('file', server.addFile(m.id, m.path)) };
     o.maxHeight = setting('convertLimit') || auto || undefined;
@@ -220,12 +226,13 @@ const api = {
   'captions.models': () => captions.models(),
   'captions.download': (id) => captions.download(id),
   'captions.remove': (id) => { if (id === 'translate') translator.stop(); return captions.remove(id); },
-  'captions.start': (id, o) => { const m = need(id); const plan = captionPlan({ ...o, quality: setting('capModel'), translator: setting('translator') }); if (plan.problem) throw new Error('These languages cannot be combined yet.'); captions.start({ source: m.extraAudio ?? m.source, info: m.extraAudio ? { audio: [{ index: 0 }] } : m.info, audio: m.extraAudio ? 0 : o.audio, from: o.from, steps: plan.steps }); return plan; },
+  'captions.start': async (id, o) => { const m = need(id); const plan = captionPlan({ ...o, quality: setting('capModel'), translator: setting('translator') }); if (plan.problem) throw new Error('These languages cannot be combined yet.'); captions.start({ source: m.extraAudio ?? m.source, info: m.extraAudio ? { audio: [{ index: 0 }], duration: m.live ? 0 : m.info.duration } : { ...m.info, duration: m.live ? 0 : m.info.duration }, audio: m.extraAudio ? 0 : o.audio, from: o.from, round: o.round, steps: await Promise.all(plan.steps.map(async (x) => { if (!x.model || x.language || !o.known) return x; const model = listener(o.known, x.model); return { ...x, language: o.known, model: (await captions.has(model)) ? model : x.model }; })), renew: () => renewLink(m) }); return plan; },
   'translate.targets': () => { if (setting('translator') === 'local') return Object.keys(LOCAL).map((code) => ({ code })); if (!setting('deeplKey')) throw Object.assign(new Error('Add your DeepL key in Settings, or translate on this computer.'), { code: 'NEEDS_DEEPL' }); return targets(setting('deeplKey')); },
   'translate.usage': () => (setting('translator') === 'local' ? null : usage(setting('deeplKey'))),
   'translate.lines': async (lines, o) => { if (setting('translator') === 'deepl') return translateLines(lines, { ...o, key: setting('deeplKey') }); if (!(await captions.has('translate'))) throw Object.assign(new Error('The translator is not downloaded yet.'), { code: 'NEEDS_MODEL' }); return translator.lines(lines, o); },
   'web.status': () => web.status(), 'web.install': () => web.install(), 'web.remove': () => web.remove(),
   'captions.at': (t) => captions.at(t),
+  'captions.wait': (on) => captions.wait(on),
   'captions.stop': () => captions.stop(),
   'sync.now': () => syncNow(),
 };

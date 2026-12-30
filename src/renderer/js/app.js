@@ -1,5 +1,5 @@
 import { h, clock, toast, fail, menuOpen, closeMenu, language, lang2 } from './dom.js';
-import { captionPlan } from '/shared/languages.js';
+import { captionPlan, ends, languageName, EAST } from '/shared/languages.js';
 import { app, settings, on, emit, setSetting, progressOf } from './state.js';
 import { commands, define, run, handleKey } from './commands.js';
 import { Player } from './player.js';
@@ -56,26 +56,50 @@ subs.addEventListener('change', () => emit('subs'));
 
 // Subtitles made from the sound ---------------------------------------------
 const NAMES = { main: 'live', second: 'live-2' };
-const live = { on: false, progress: null, queue: [],
+const live = { on: false, queue: [],
   /** want: {spoken, show, both} */
   async start(want, from = Math.max(0, player.time - 1)) {
-    this.stop(); const m = player.media; if (!m) return; this.on = true; this.id = m.id; this.want = want; this.finished = false; this.queue = []; for (const k of Object.values(NAMES)) { subs.tracks = subs.tracks.filter((t) => t.key !== k); } subs.active = [];
-    this.from = from; this.upTo = from; let plan; try { plan = await vr.call('captions.start', m.id, { ...want, from, audio: player.audio }); } catch (e) { this.on = false; fail(e); return; } if (!this.on || this.id !== m.id) return; this.text = plan.steps.find((x) => x.kind === 'text') ?? null;
-    const shown = want.show === 'original' ? want.spoken : want.show; const make = (slot, lang, name, place) => subs.put({ key: NAMES[slot], name, lang: lang === 'auto' ? null : lang, cues: [], place, delay: 0 }); this.tracks = {};
-    for (const x of plan.steps) this.tracks[x.slot] = x.slot === 'main' ? make('main', shown, `Made from sound${language(shown === 'auto' ? null : shown) ? `, ${language(shown)}` : ''}`, 'bottom') : make('second', want.spoken, 'Made from sound, as spoken', 'top');
-    await subs.show(NAMES.main); if (this.tracks.second && !this.text?.hideSource) await subs.show(NAMES.second);
+    this.stop(); const m = player.media; if (!m) return; this.on = true; this.id = m.id; this.want = want; for (const k of Object.values(NAMES)) subs.tracks = subs.tracks.filter((t) => t.key !== k); subs.active = []; this.tracks = null; this.language = null;
+    const plan = await this.listen(from); if (!plan) return;
+    const shown = want.show === 'original' ? want.spoken : want.show; const make = (slot, lang, name, place) => subs.put({ key: NAMES[slot], name, lang: lang === 'auto' ? null : lang, cues: [], place, delay: 0 }); const tracks = {};
+    for (const x of plan.steps) tracks[x.slot] = x.slot === 'main' ? make('main', shown, `Made from sound${language(shown === 'auto' ? null : shown) ? `, ${language(shown)}` : ''}`, 'bottom') : make('second', want.spoken, 'Made from sound, as spoken', 'top');
+    this.tracks = tracks; await subs.show(NAMES.main); if (tracks.second && !this.text?.hideSource) await subs.show(NAMES.second);
   },
-  stop() { if (!this.on) return; this.on = false; vr.call('captions.stop').catch(() => {}); },
-  put(track, c) { const l = track.cues; let i = l.length; while (i && l[i - 1].s > c.s) i--; if (l.some((x) => Math.abs(x.s - c.s) < 0.2 && x.t === c.t)) return; l.splice(i, 0, c); if (l[i + 1] && c.e > l[i + 1].s) c.e = l[i + 1].s; if (l[i - 1] && l[i - 1].e > c.s) l[i - 1].e = c.s; subs.last = null; clearTimeout(this.soon); this.soon = setTimeout(() => left.tab === 'lines' && left.draw(), 400); },
-  /** Lines for a text translator are sent in small groups, so quick dialogue does not cost a request each. */
-  async flush() { clearTimeout(this.later); this.later = null; if (this.sending || !this.queue.length) return; this.sending = true; const batch = this.queue.splice(0, 12); const id = this.id; try { const from = this.text.from === 'auto' ? batch.find((c) => c.lang)?.lang ?? 'en' : this.text.from; const out = await vr.call('translate.lines', batch.map((c) => c.t), { to: this.text.to, from, context: this.before ?? '' }); this.before = batch.map((c) => c.t).join(' '); if (this.id === id && this.on) batch.forEach((c, i) => out[i] && this.put(this.tracks.main, { ...c, t: out[i] })); } catch (e) { this.stop(); fail(e); } finally { this.sending = false; } if (this.queue.length) this.flush(); },
+  /** Every start and every jump begins a new round; what an older round still delivers is ignored or replaced. */
+  async listen(from) {
+    this.round = (this.round ?? 0) + 1; this.finished = false; this.queue = []; this.held = false; this.misses = 0; this.from = this.upTo = from; const id = this.id;
+    try { const plan = await vr.call('captions.start', id, { ...this.want, known: this.language, round: this.round, from, audio: player.audio }); if (!this.on || this.id !== id) return null; this.text = plan.steps.find((x) => x.kind === 'text') ?? null; return plan; } catch (e) { this.on = false; fail(e); return null; }
+  },
+  /** The language is certain now. Japanese, Korean and Chinese have a better model, which takes over once it is there. */
+  async settled(code) {
+    this.language = code; if (!EAST.includes(code) || settings.capModel === 'turbo' || this.want.spoken !== 'auto') return; const id = this.id; const change = () => { if (!this.on || this.id !== id) return; const t = player.time; const line = this.tracks.second?.cues.find((x) => x.s <= t && x.e > t) ?? this.tracks.main.cues.find((x) => x.s <= t && x.e > t); this.listen(Math.max(0, line ? line.s - 0.3 : t - 1)); };
+    const x = (await vr.call('captions.models')).find((m) => m.id === 'east'); if (x.ready) return this.round === 1 || !this.better ? (this.better = id, change()) : undefined;
+    toast(`This is ${languageName(code).split(',')[0]}. A listening model made for it is much more accurate.`, { ms: 20000, action: `Download ${x.mb} MB`, run: async () => { const note = toast('Downloading', { ms: 0 }); D.watchDownload((p) => { const el = note.querySelector('span'); if (el) el.textContent = p.progress >= 1 ? 'Unpacking' : `Downloading, ${Math.round(p.progress * 100)}%`; }); try { await vr.call('captions.download', 'east'); this.better = id; change(); } catch (e) { fail(e); } finally { D.watchDownload(null); note.remove(); } } });
+  },
+  stop() { if (!this.on) return; this.on = false; this.better = null; this.queue = []; vr.call('captions.stop').catch(() => {}); },
+  put(track, c) {
+    // After a jump back the same words are heard again; the new lines take the place of the old ones.
+    track.cues = track.cues.filter((x) => { if (x.round === c.round) return true; const both = Math.min(x.e, c.e) - Math.max(x.s, c.s); return both < 0.1 || (x.s < c.s && both < (x.e - x.s) / 2); }); const l = track.cues; let i = l.length; while (i && l[i - 1].s > c.s) i--; l.splice(i, 0, c); if (l[i + 1] && c.e > l[i + 1].s) c.e = l[i + 1].s; if (l[i - 1] && l[i - 1].e > c.s) l[i - 1].e = c.s; subs.last = null; clearTimeout(this.soon); this.soon = setTimeout(() => left.tab === 'lines' && left.draw(), 400);
+  },
+  /**
+   * Translation takes longer than listening, so what is about to be spoken comes first, a few lines at a time,
+   * and listening waits while many lines are open. Lines that were missed are filled in when there is time.
+   */
+  async flush() {
+    clearTimeout(this.later); this.later = null; if (this.sending || !this.queue.length || !this.on) return; this.sending = true; const round = this.round; const q = this.queue.sort((a, b) => a.s - b.s); let at = q.findIndex((c) => c.e > player.time + 0.3); if (at < 0) at = 0; const batch = q.splice(at, q[at].s < player.time + 12 ? 3 : 6); while (batch.length < 8 && q[at] && !ends(batch.at(-1).t) && q[at].s - batch.at(-1).e < 0.4) batch.push(...q.splice(at, 1)); // never half a sentence
+    const hold = this.queue.length > 8 || (this.held && this.queue.length > 3); if (hold !== this.held) { this.held = hold; vr.call('captions.wait', hold).catch(() => {}); }
+    const from = this.text.from !== 'auto' ? this.text.from : this.language ?? batch.find((c) => c.lang)?.lang ?? 'en';
+    try { const out = await vr.call('translate.lines', batch.map((c) => c.t), { to: this.text.to, from, context: this.before ?? '' }); this.before = batch.map((c) => c.t).join(' '); this.misses = 0; if (this.round === round && this.on) batch.forEach((c, i) => out[i] && this.put(this.tracks.main, { ...c, t: out[i] })); }
+    catch (e) { if (this.round === round && this.on) { if (e.code || ++this.misses > 3) { this.stop(); fail(e); } else { this.queue.push(...batch); await new Promise((k) => setTimeout(k, 1000 * this.misses)); } } }
+    finally { this.sending = false; } if (this.queue.length) this.flush();
+  },
   event(n, d) {
-    if (n === 'captions.download') return D.captionProgress(d); if (!this.on || player.media?.id !== this.id || !this.tracks) return;
-    if (n === 'captions.cue') { const t = this.tracks[d.slot]; if (!t) return; const c = { s: d.s, e: d.e, t: d.t }; this.put(t, c); if (!t.lang && d.lang) t.lang = d.lang; if (this.text && d.slot === 'second') { this.queue.push({ ...c, lang: d.lang }); if (this.queue.length >= 6) this.flush(); else this.later ??= setTimeout(() => this.flush(), 900); } }
-    if (n === 'captions.state') { if (d.state === 'starting') el.player.say('Listening'); if (d.upTo) this.upTo = d.upTo; if (d.state === 'failed') { this.on = false; toast(`Making subtitles stopped. ${d.error}`, { bad: true }); } if (d.state === 'done') { this.finished = true; this.flush(); } }
+    if (n === 'captions.download') return D.captionProgress(d); if (!this.on || player.media?.id !== this.id || !this.tracks || d.round !== this.round) return;
+    if (n === 'captions.cue') { const t = this.tracks[d.slot]; if (!t) return; const c = { s: d.s, e: d.e, t: d.t, round: this.round }; this.put(t, c); if (!t.lang && d.lang) t.lang = d.lang; if (this.text && d.slot === 'second') { this.queue.push({ ...c, lang: d.lang }); if (d.more) return; if (this.queue.length >= 3 || d.s < player.time + 8) this.flush(); else this.later ??= setTimeout(() => this.flush(), 900); } }
+    if (n === 'captions.state') { if (d.state === 'starting') el.player.say('Listening'); if (d.state === 'waiting') el.player.say('Waiting for the website'); if (d.language) this.settled(d.language); if (d.upTo) this.upTo = d.upTo; if (d.state === 'failed') { this.on = false; toast(`Making subtitles stopped. ${d.error}`, { bad: true, action: 'Try again', run: () => this.start(this.want) }); } if (d.state === 'done') { this.finished = true; this.flush(); } }
   } };
 // After a jump, listening continues from the new place unless that part was already heard.
-player.addEventListener('seek', (e) => { if (!live.on) return; vr.call('captions.at', e.detail); if (e.detail >= live.from - 1 && e.detail <= (live.upTo ?? live.from) + 20) return; clearTimeout(live.again); live.again = setTimeout(() => { if (!live.on) return; live.finished = false; live.from = live.upTo = player.time; vr.call('captions.start', live.id, { ...live.want, from: Math.max(0, player.time - 1), audio: player.audio }).catch(fail); }, 900); });
+player.addEventListener('seek', (e) => { if (!live.on) return; vr.call('captions.at', e.detail); if (e.detail >= live.from - 1 && e.detail <= (live.upTo ?? live.from) + 20) return; clearTimeout(live.again); live.again = setTimeout(() => { if (live.on) live.listen(Math.max(0, player.time - 1)); }, 700); });
 /** Films without any subtitles can get them by themselves, if the person switched that on. */
 async function autoSubtitles(m) { if (!settings.capAuto || m.kind === 'music' || !m.info.audio.length || subs.tracks.length || live.on) return; const spoken = lang2(m.info.audio[player.audio]?.lang) ?? 'auto'; const want = { spoken, show: settings.capShow || 'original', both: false }; let plan = captionPlan({ ...want, quality: settings.capModel, translator: settings.translator }); if (plan.problem) { want.show = 'original'; plan = captionPlan({ ...want, quality: settings.capModel, translator: settings.translator }); } const have = await vr.call('captions.models'); if (player.media === m && plan.models.every((x) => have.find((h) => h.id === x)?.ready)) live.start(want); }
 

@@ -16,7 +16,7 @@ The name joins *vesper*, evening, and *reel*.
 
 **Subtitles.** Up to three at once, each with its own place and timing. Original styling is kept. You can search what was said, click a line to go there, have lines read aloud, and find subtitles through OpenSubtitles.
 
-**Subtitles from sound, in your language.** When a film has none, Vespereel listens and writes them. It then translates between 33 languages in any direction, with both languages on screen if you like, and does the same for subtitles a film already has. All of this runs on your computer and works offline after one download. DeepL can be used instead, with your own key.
+**Subtitles from sound, in your language.** When a film has none, Vespereel listens and writes them. Japanese, Korean and Chinese have a listening model of their own. It then translates between 33 languages in any direction, with both languages on screen if you like, and does the same for subtitles a film already has. All of this runs on your computer and works offline after one download. DeepL can be used instead, with your own key.
 
 **Web video.** Paste a link. Vespereel finds the video on many pages by itself. For the rest it can download the free helper [yt-dlp](https://github.com/yt-dlp/yt-dlp), check it, and keep it up to date.
 
@@ -50,6 +50,7 @@ The app is not signed with a paid developer certificate, so both systems warn yo
 - Subtitles made from sound contain mistakes, above all in names, songs and fast speech. "Most accurate" needs about 2 GB of free memory, translating about 1 GB.
 - Copy-protected services such as Netflix, and videos that need you to be signed in, do not play.
 - Casting was tested against simulated TVs, not yet against real ones.
+- When a website drops the connection, Vespereel reconnects and carries on at the same second. After several failed tries it says so.
 - Websites change often. When one stops working, an update of yt-dlp usually repairs it. Some sites do not allow watching outside their own site; check their terms.
 
 ## Privacy

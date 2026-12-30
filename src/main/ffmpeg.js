@@ -49,7 +49,7 @@ export function run(args, { bin = FFMPEG, timeout = 60000, signal, encoding = 'b
   });
 }
 
-const isUrl = (p) => /^[a-z][a-z0-9+.-]+:\/\//i.test(p);
+export const isUrl = (p) => /^[a-z][a-z0-9+.-]+:\/\//i.test(p);
 /** Options that must come before -i for a given source. */
 export function inputArgs(source) {
   const p = typeof source === 'string' ? source : source.path;
@@ -58,7 +58,8 @@ export function inputArgs(source) {
   // Remote playlists must not be able to read files on this computer.
   args.push('-protocol_whitelist', 'http,https,tcp,tls,crypto,httpproxy,rtmp,rtmps,rtmpt,rtp,srtp,udp,rtsp,srt,ftp');
   if (/^https?:/i.test(p)) {
-    args.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5');
+    args.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5', '-reconnect_on_network_error', '1', '-reconnect_on_http_error', '429,500,502,503,504');
+    if (!/\.m3u8/i.test(p)) args.push('-fflags', '+discardcorrupt'); // when a connection breaks, the last frame is only half there
     const headers = Object.entries(source.headers ?? {}).filter(([k, v]) => !/[\r\n]/.test(k + v));
     if (headers.length) args.push('-headers', headers.map(([k, v]) => `${k}: ${v}\r\n`).join(''));
   }

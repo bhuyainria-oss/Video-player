@@ -36,7 +36,8 @@ export class Player extends EventTarget {
     if (s.mode === 'direct') {
       v.src = s.url; const go = () => { if (ticket !== this.ticket) return; if (at > 0) v.currentTime = at; this.pending = null; }; v.readyState >= 1 ? go() : v.addEventListener('loadedmetadata', go, { once: true });
     } else {
-      this.feed = new Feed(v, s.url, { at, duration: this.duration, live: m.live, onend: () => { if (ticket === this.ticket) this.finished(true); }, onfail: (e) => { if (ticket === this.ticket) this.trouble(e); } });
+      const more = m.path ? null : async (t, renew) => (await vr.call('media.stream', m.id, { t, audio: this.audio, burn: this.burn, force: s.mode, audioDelay: this.audioDelay, renew })).url;
+      this.feed = new Feed(v, s.url, { at, more: m.live ? null : more, duration: this.duration, live: m.live, onend: () => { if (ticket === this.ticket) this.finished(true); }, onfail: (e) => { if (ticket === this.ticket) this.trouble(e); } });
       v.addEventListener('seeked', () => { if (ticket === this.ticket) this.pending = null; }, { once: true });
     }
     v.playbackRate = v.defaultPlaybackRate = this.speed; v.preservesPitch = this.pitch !== false;
@@ -45,6 +46,8 @@ export class Player extends EventTarget {
   /** If one way of playing fails, quietly try the next more compatible one. */
   trouble(err) {
     if (!this.media) return; const now = this.mode?.mode ?? 'direct'; const next = order[order.indexOf(now) + 1]; const at = this.time;
+    // On the web a broken connection is far more likely than a film this computer cannot play.
+    if (!this.media.path && !err?.unsupported && at > 1 && !(this.brokeAt > at - 20 && ++this.breaks > 2)) { if (!(this.brokeAt > at - 20)) this.breaks = 0; this.brokeAt = at; this.force = now; this.load(at); return; }
     if (next && !(now === 'remux' && !this.media.info.video)) { this.force = next; this.load(at); return; }
     if (now === 'transcode' && !this.retried && this.duration && at < this.duration - 5) { this.retried = true; this.load(at); return; }
     this.tell('waiting', false); this.tell('failed', err);

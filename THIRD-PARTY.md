@@ -8,6 +8,7 @@
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | Live captions | Apache-2.0 |
 | [Whisper](https://github.com/openai/whisper) and [Silero VAD](https://github.com/snakers4/silero-vad) models | Live captions. Downloaded only when you start captions for the first time. | MIT |
 | [VoxNexus-MT 0.6B](https://huggingface.co/voxnexusai/VoxNexus-MT-0.6B) | Translating subtitles on your computer. Downloaded when first used. | VoxNexus MT Community License 1.0 and Gemma Terms of Use. Free for personal, non-commercial use. A business must register with VoxNexus first and show “Powered by VoxNexus”. |
+| [SenseVoice Small](https://github.com/FunAudioLLM/SenseVoice) by FunAudioLLM | Listening to Japanese, Korean and Chinese. Downloaded when first used. | FunASR Model License |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | Runs the translator | MIT |
 | [@huggingface/tokenizers](https://github.com/huggingface/tokenizers.js) | Prepares text for the translator | Apache-2.0 |
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Finding videos on websites. A separate program, downloaded from its project when you agree. | Unlicense, its packaged versions also contain GPL-3.0-or-later parts |

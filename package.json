@@ -1,7 +1,7 @@
 {
   "name": "vespereel",
   "productName": "Vespereel",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "A video player for Mac and Windows whose timeline is drawn in the film's own colours.",
   "author": "bhuyainria-oss",
   "homepage": "https://github.com/bhuyainria-oss/Video-player",

@@ -61,7 +61,7 @@ export async function saveCues(file, cues) { await writeFile(file, toSrt(cues), 
 
 // Online search ------------------------------------------------------------
 const API = process.env.VESPEREEL_OPENSUBTITLES ?? 'https://api.opensubtitles.com/api/v1';
-const headers = (key) => ({ 'Api-Key': key, 'User-Agent': 'Vespereel v0.2.0', Accept: 'application/json', 'Content-Type': 'application/json' });
+const headers = (key) => ({ 'Api-Key': key, 'User-Agent': 'Vespereel v0.2.1', Accept: 'application/json', 'Content-Type': 'application/json' });
 async function ask(url, init) {
   const r = await fetch(url, { ...init, signal: AbortSignal.timeout(15000) });
   if (r.status === 401 || r.status === 403) throw new Error('OpenSubtitles did not accept the key. Check it in Settings, under Subtitles.');

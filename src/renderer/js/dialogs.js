@@ -1,7 +1,7 @@
 import { h, fill, icon, button, clock, bytes, dialog, toast, fail, select, segmented, toggle, slider, language, lang2 } from './dom.js';
 import { app, settings, setSetting } from './state.js';
 import { trackName, plainText } from './subtitles.js';
-import { captionPlan, languageName, LOCAL, SPOKEN } from '/shared/languages.js';
+import { captionPlan, listener, languageName, LOCAL, SPOKEN } from '/shared/languages.js';
 import { commands, keyFor, showKey, run } from './commands.js';
 
 export function askText(title, { label, value = '', placeholder = '', ok = 'OK', hint } = {}) {
@@ -35,7 +35,8 @@ const sorted = (list) => list.sort((x, y) => x[1].localeCompare(y[1])); const na
 const size = (mb) => (mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${mb} MB`); const total = (list) => size(list.reduce((n, x) => n + x.mb, 0));
 /** Which of these models still have to be downloaded. */
 const missingOf = async (ids) => { const all = await vr.call('captions.models'); return ids.map((id) => all.find((x) => x.id === id)).filter((x) => !x.ready); };
-let modelProgress = null; export const captionProgress = (p) => modelProgress?.(p);
+let modelProgress = null; export const watchDownload = (f) => { modelProgress = f; };
+export const captionProgress = (p) => modelProgress?.(p);
 async function getModels(missing, b) { b.disabled = true; try { for (const [i, x] of missing.entries()) { modelProgress = (p) => { b.textContent = p.done ? 'Ready' : p.progress >= 1 ? 'Unpacking' : `Downloading ${missing.length > 1 ? `${i + 1} of ${missing.length}, ` : ''}${Math.round(p.progress * 100)}%`; }; await vr.call('captions.download', x.id); } } finally { modelProgress = null; } }
 const modelNote = 'The translator is VoxNexus-MT. It is free for personal use; its terms are saved with it.';
 /** Subtitles for films that have none: what is spoken, what to show, how carefully to listen. */
@@ -48,7 +49,7 @@ export async function captionsDialog(player, live) {
     const models = await vr.call('captions.models'); const plan = captionPlan({ ...want, quality: settings.capModel, translator: settings.translator }); const missing = await missingOf(plan.models); const now = models.find((x) => x.id === settings.capModel); const set = (o) => { Object.assign(want, o); draw(); }; const translating = want.show !== 'original' && want.show !== want.spoken;
     const go = () => { localStorage.setItem('captions', JSON.stringify(want)); live.start({ ...want }); box.close(); };
     fill(state, h('div.field', h('span', 'Spoken in the film'), select([['auto', 'Find out by itself'], ...sorted(SPOKEN.map((c) => [c, languageName(c)]))], want.spoken, (v) => set({ spoken: v }), 'Spoken in the film')), h('div.field', h('span', 'Show subtitles in'), select([['original', 'The spoken language'], ...targets], want.show, (v) => set({ show: v }), 'Show subtitles in')),
-      translating && h('div.field', h('span', 'Show the spoken language too', h('small', 'Both at once, helpful for learning')), toggle(want.both, (v) => set({ both: v }), 'Show the spoken language too')), h('div.field', h('span', 'Accuracy', h('small', now.detail)), segmented(['tiny', 'base', 'turbo'].map((id) => [id, models.find((x) => x.id === id).label]), settings.capModel, async (v) => { await setSetting('capModel', v); draw(); }, 'Accuracy')),
+      translating && h('div.field', h('span', 'Show the spoken language too', h('small', 'Both at once, helpful for learning')), toggle(want.both, (v) => set({ both: v }), 'Show the spoken language too')), h('div.field', h('span', 'Accuracy', h('small', listener(want.spoken, settings.capModel) === 'east' ? 'A model made for this language is used, unless you choose Most accurate.' : now.detail)), segmented(['tiny', 'base', 'turbo'].map((id) => [id, models.find((x) => x.id === id).label]), settings.capModel, async (v) => { await setSetting('capModel', v); draw(); }, 'Accuracy')),
       h('p.hint', plan.problem ? `The translator does not know ${languageName(want.spoken)}. Show the subtitles in the spoken language, or translate with DeepL in Settings.` : [translating && settings.translator === 'deepl' ? 'The text, not the sound, is sent to DeepL. ' : missing.some((x) => x.id === 'translate') ? `${modelNote} ` : '', 'It starts from where you are in the film. Names, songs and fast speech often come out wrong. You can save the result from the Lines panel.'].join('')),
       h('div.row.end', live.on && button('Stop', () => { live.stop(); box.close(); }), plan.problem ? null : !missing.length ? button('Start', go, { kind: 'main' }) : button(`Download ${total(missing)} and start`, async (e) => { try { await getModels(missing, e.currentTarget); if (player.media === m && box.isConnected) go(); else toast('The subtitle models are ready.'); } catch (err) { fail(err); draw(); } }, { kind: 'main' })));
   }; draw().catch(fail);

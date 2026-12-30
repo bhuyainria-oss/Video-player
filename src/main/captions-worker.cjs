@@ -1,10 +1,12 @@
 // Runs apart from the app, so recognising speech never makes playback stutter.
 const path = require('node:path');
 const port = process.parentPort;
+let shared; const ready = import('../shared/languages.js').then((m) => { shared = m; });
 let vad, recs = [], heard = 0, lastSay = 0;
 
-port.on('message', ({ data }) => {
+port.on('message', async ({ data }) => {
   try {
+    if (!shared) await ready;
     if (data.init) return init(data.init);
     if (data.pcm) { feed(data.pcm); port.postMessage({ credit: 1 }); }
     if (data.end) { vad.flush(); drain(); port.postMessage({ done: true }); }
@@ -14,13 +16,11 @@ function init({ steps, vad: vadFile }) {
   const sherpa = require('sherpa-onnx-node');
   const numThreads = Math.max(1, Math.min(6, Math.floor(require('node:os').cpus().length / 2)));
   const make = (step) => {
-    const at = (f) => path.join(step.dir, f); const model = step.kind === 'canary'
-      ? { canary: { encoder: at('encoder.int8.onnx'), decoder: at('decoder.int8.onnx'), srcLang: step.from, tgtLang: step.to, usePnc: 1 }, tokens: at('tokens.txt') }
-      : { whisper: { encoder: at(`${step.model}-encoder.int8.onnx`), decoder: at(`${step.model}-decoder.int8.onnx`), language: step.language, task: step.task, tailPaddings: -1 }, tokens: at(`${step.model}-tokens.txt`) };
-    return { slot: step.slot, lang: step.kind === 'canary' ? step.to : step.task === 'translate' ? 'en' : step.language, rec: new sherpa.OfflineRecognizer({ featConfig: { sampleRate: 16000, featureDim: 80 }, modelConfig: { ...model, numThreads, provider: 'cpu', debug: 0 } }) };
+    const at = (f) => path.join(step.dir, f); const config = (language) => ({ featConfig: { sampleRate: 16000, featureDim: 80 }, modelConfig: { ...(step.model === 'east' ? { senseVoice: { model: at('model.int8.onnx'), language: 'auto', useInverseTextNormalization: 1 }, tokens: at('tokens.txt') } : { whisper: { encoder: at(`${step.model}-encoder.int8.onnx`), decoder: at(`${step.model}-decoder.int8.onnx`), language, task: step.task, tailPaddings: -1 }, tokens: at(`${step.model}-tokens.txt`) }), numThreads, provider: 'cpu', debug: 0 } });
+    return { slot: step.slot, model: step.model, lang: step.language, config, rec: new sherpa.OfflineRecognizer(config(step.language)) };
   };
   recs = steps.map(make);
-  vad = new sherpa.Vad({ sileroVad: { model: vadFile, threshold: 0.5, minSpeechDuration: 0.25, minSilenceDuration: 0.35, maxSpeechDuration: 7, windowSize: 512 }, sampleRate: 16000, numThreads: 1, debug: 0 }, 60);
+  vad = new sherpa.Vad({ sileroVad: { model: vadFile, threshold: 0.5, minSpeechDuration: 0.25, minSilenceDuration: 0.6, maxSpeechDuration: 16, windowSize: 512 }, sampleRate: 16000, numThreads: 1, debug: 0 }, 60);
   port.postMessage({ ready: true, credit: 4 });
 }
 let left = new Float32Array(0);
@@ -35,26 +35,40 @@ function feed(bytes) {
 function drain() {
   while (!vad.isEmpty()) {
     const seg = vad.front(false); vad.pop(); // copies, because this process may not share native memory
-    for (const { slot, lang, rec } of recs) {
-      const s = rec.createStream(); s.acceptWaveform({ samples: seg.samples, sampleRate: 16000 }); rec.decode(s);
-      const r = rec.getResult(s); const text = r.text.trim();
-      // The models describe noises in brackets and repeat themselves on music; neither helps a viewer.
-      if (text && !/^[\[(♪].*[\])♪]$/.test(text) && !/^(.{1,12}?)\1{4,}/.test(text)) for (const cue of split(text, seg.start / 16000, seg.samples.length / 16000)) port.postMessage({ cue: { ...cue, slot, lang: lang || (r.lang ?? '').replace(/[^a-z]/g, '') } });
+    for (const one of recs) {
+      const { slot, rec } = one; const s = rec.createStream(); if (one.model !== 'east') s.setOption('max_tokens_per_second', '12'); // fast Japanese or Hindi needs more than the usual 6
+      s.acceptWaveform({ samples: seg.samples, sampleRate: 16000 }); rec.decode(s); const r = rec.getResult(s); const text = shared.heard(r.text); if (!text) continue;
+      const seconds = seg.samples.length / 16000; const lang = one.lang || settle(one, shared.languageOf(text, (r.lang ?? '').replace(/[^a-z]/g, '')), seconds);
+      split(text, seg.start / 16000, seconds, lang, r).forEach((cue, i, all) => port.postMessage({ cue: { ...cue, slot, lang, more: i < all.length - 1 } }));
     }
   }
 }
-/** Long sentences become several cues of at most two short lines. */
-function split(text, start, length) {
-  const parts = []; let cur = ''; const spaced = /\s/.test(text) || text.length < 24; // Chinese, Japanese and Thai are written without spaces
-  const push = () => { if (cur.trim()) parts.push(cur.trim()); cur = ''; };
-  for (const w of spaced ? text.split(/\s+/) : text) {
-    if (cur && cur.length + w.length + 1 > (spaced ? 80 : 30)) push();
-    cur += spaced && cur ? ` ${w}` : w;
-    // End a line where a sentence ends, or at a comma once it is long enough.
-    if ((/[.!?…。！？]["”»']?$/.test(w) && cur.length > 12) || (/[,;:،、，]$/.test(w) && cur.length > (spaced ? 48 : 18))) push();
-  }
-  push();
-  const total = parts.reduce((a, p) => a + p.length, 0); let t = start;
-  return parts.map((p) => { const d = (length * p.length) / total; const c = { s: t, e: t + d + 0.15, t: wrap(p) }; t += d; return c; });
+/**
+ * Whisper guesses the language of every sentence anew, and short or noisy ones come out wrong. The guesses are
+ * weighed by length, and once one language is clearly ahead it is used for the rest of the film.
+ */
+const votes = {}; let weighed = 0;
+function settle(one, guess, seconds) {
+  if (guess) { votes[guess] = (votes[guess] ?? 0) + seconds; weighed += seconds; } const [best, share] = Object.entries(votes).sort((a, b) => b[1] - a[1])[0] ?? [guess, 0];
+  if (weighed >= (['ja', 'ko', 'th', 'bn', 'he', 'el'].includes(best) ? 4 : 12) && share / weighed >= 0.7) { one.lang = best; try { if (one.model !== 'east') one.rec.setConfig(one.config(best)); } catch { /* the guess per sentence still works */ } port.postMessage({ language: best }); }
+  return best;
 }
-function wrap(p) { if (p.length <= 42) return p; const mid = p.length / 2; let best = -1; for (let i = p.indexOf(' '); i > 0; i = p.indexOf(' ', i + 1)) if (best < 0 || Math.abs(i - mid) < Math.abs(best - mid)) best = i; return best > 0 ? `${p.slice(0, best)}\n${p.slice(best + 1)}` : p; }
+const SPACELESS = new Set(['ja', 'zh', 'th', 'km', 'my']);
+/** Long sentences become several cues of at most two short lines, broken between words and best at a comma. */
+function split(text, start, length, lang, result) {
+  const spaceless = SPACELESS.has(lang) || (!/\s/.test(text) && text.length > 24); const most = spaceless ? (lang === 'th' ? 60 : 32) : 80;
+  const words = spaceless ? [...new Intl.Segmenter(lang || 'ja', { granularity: 'word' }).segment(text)].map((x) => x.segment) : text.split(/\s+/); const parts = []; let cur = '';
+  const push = () => { if (cur.trim()) parts.push(cur.trim()); cur = ''; };
+  for (const w of words) {
+    if (cur && cur.length + w.length + 1 > most && !/^[、。，！？,.!?]/.test(w)) push(); cur += spaceless || !cur ? w : ` ${w}`;
+    if ((/[.!?…。！？।؟]["”»'」』]?$/.test(w) && cur.length > (spaceless ? 5 : 12)) || (/[,;:،、，]$/.test(w) && cur.length > most * 0.55)) push();
+  }
+  push(); const last = parts.at(-1); if (parts.length > 1 && last.length < most * 0.12 && parts.at(-2).length + last.length < most * 1.25) { parts.pop(); parts[parts.length - 1] += (spaceless ? '' : ' ') + last; }
+  // Some models say when each word was spoken; otherwise time is shared out by length.
+  const total = parts.reduce((a, p) => a + p.length, 0); const at = clockOf(result, length); let done = 0;
+  return parts.map((p) => { const a = at(done / total); done += p.length; const b = at(done / total); return { s: start + a, e: start + Math.max(b, a + 0.6) + (done === total ? 0.25 : 0), t: shared.wrap(p, lang) }; });
+}
+function clockOf(r, length) {
+  const t = r?.timestamps; const k = r?.tokens; if (!t?.length || t.length !== k?.length) return (x) => x * length; const sizes = k.map((x) => x.replace(/<\|[^|]*\|>|[\s\u2581]/g, '').length); const all = sizes.reduce((a, b) => a + b, 0) || 1;
+  return (x) => { if (x >= 0.999) return length; let n = 0; for (let i = 0; i < k.length; i++) { if (n >= x * all - 0.01 && sizes[i]) return Math.min(length, t[i]); n += sizes[i]; } return length; };
+}
