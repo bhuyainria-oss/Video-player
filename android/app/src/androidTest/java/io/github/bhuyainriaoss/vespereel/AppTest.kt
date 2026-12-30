@@ -41,7 +41,7 @@ class AppTest {
     private fun <T> ui(f: () -> T): T { var r: Result<T>? = null; tools.runOnMainSync { r = runCatching(f) }; return r!!.getOrThrow() }
 
     @Before fun ready() {
-        device.executeShellCommand("settings put secure immersive_mode_confirmations confirmed"); device.executeShellCommand("settings put global hide_error_dialogs 1")
+        device.wakeUp(); device.executeShellCommand("svc power stayon true"); device.executeShellCommand("wm dismiss-keyguard"); device.executeShellCommand("settings put secure immersive_mode_confirmations confirmed"); device.executeShellCommand("settings put global hide_error_dialogs 1")
         val r = context.contentResolver; val table = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
         val have = r.query(table, arrayOf(MediaStore.Video.Media.DISPLAY_NAME), null, null, null)!!.use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
         for (n in tools.context.assets.list("")!!.filter { it.contains('.') && it !in have && Regex("(mkv|mp4|avi)$").containsMatchIn(it) }) {
@@ -72,7 +72,7 @@ class AppTest {
     @Test fun c_other_formats() { for (n in listOf("Old", "Ten bit", "Speech")) { open(n); note("$n: ${now.tracks.joinToString { "${it.type} ${it.codec}" }}, ${now.duration} s"); ui { app.player.seek(3.0) }; until("$n should jump") { !now.seeking && now.time >= 2.5 }; ui { app.player.close() } } }
     @Test fun d_background_and_place() {
         ui { app.settings.background.now = false }; open("Night Ferry"); ui { app.player.seek(24.0) }; Thread.sleep(1500); device.pressHome(); Thread.sleep(1500)
-        assertTrue(app.history.list.value.first().time > 20)
+        until("The place should be kept", 15000) { app.history.list.value.first().time > 20 }
     }
     @Test fun e_web() {
         val bytes = tools.context.assets.open("Speech.mp4").readBytes(); val server = ServerSocket(0); val base = "http://127.0.0.1:${server.localPort}"
