@@ -59,7 +59,8 @@ class Listener(
         } finally { voice.release(); recogniser.release() }
     }
     private fun config(lang: String?): OfflineRecognizerConfig {
-        val dir = context.app.models.folder(model); fun file(n: String) = File(dir, n).path; val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
+        val dir = context.app.models.folder(model); val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
+        fun file(n: String) = File(dir, n).path
         return OfflineRecognizerConfig(modelConfig = if (model == Models.EAST) OfflineModelConfig(senseVoice = OfflineSenseVoiceModelConfig(model = file("model.int8.onnx"), language = "auto", useInverseTextNormalization = true), tokens = file("tokens.txt"), numThreads = threads)
             else OfflineModelConfig(whisper = OfflineWhisperModelConfig(encoder = file("$model-encoder.int8.onnx"), decoder = file("$model-decoder.int8.onnx"), language = lang ?: "", task = "transcribe"), tokens = file("$model-tokens.txt"), numThreads = threads))
     }
