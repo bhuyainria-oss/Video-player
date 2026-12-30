@@ -16,7 +16,9 @@ import dev.jdtech.mpv.MPVLib
 import io.github.bhuyainriaoss.vespereel.app
 import io.github.bhuyainriaoss.vespereel.library.Media
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import java.io.File
 import java.util.concurrent.Executors
@@ -56,7 +58,7 @@ class Player(private val context: Context) : MPVLib.EventObserver {
             "hwdec" to "mediacodec,mediacodec-copy", "hwdec-codecs" to "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1", "tls-verify" to "no",
             "cache" to "yes", "demuxer-max-bytes" to "96MiB", "demuxer-max-back-bytes" to "32MiB", "demuxer-readahead-secs" to "30",
             "keep-open" to "always", "idle" to "yes", "ytdl" to "no", "save-position-on-quit" to "no", "audio-set-media-role" to "yes",
-            "sub-use-margins" to "yes", "sub-ass-force-margins" to "yes", "sub-scale-with-window" to "yes", "volume-max" to "200", "slang" to "", "sub-auto" to "no",
+            "sub-use-margins" to "yes", "sub-ass-force-margins" to "yes", "sub-scale-with-window" to "yes", "volume-max" to "200", "slang" to "", "sub-auto" to "no", "stream-lavf-o" to RECONNECT, "network-timeout" to "30",
         )) mpv.setOptionString(k, v)
         mpv.init()
         mpv.addObserver(this)
@@ -70,8 +72,11 @@ class Player(private val context: Context) : MPVLib.EventObserver {
 
     // Opening ---------------------------------------------------------------
     fun open(m: Media, startAt: Double = 0.0) {
-        keepPlace()
+        keepPlace(); tries = 0; broke = -100.0
         state.value = PlayerState(media = m, paused = false, waiting = true, speed = state.value.speed)
+        load(m, startAt); focus(true)
+    }
+    private fun load(m: Media, startAt: Double) {
         after = {
             m.sound?.let { run { command(arrayOf("audio-add", it, "select")) } }
             m.subtitles.forEach { s -> run { command(arrayOf("sub-add", s.url, "auto", s.title, s.lang)) } }
@@ -85,7 +90,17 @@ class Player(private val context: Context) : MPVLib.EventObserver {
         }
         // The phone's own video decoder draws straight onto the screen, so the screen has to be there first.
         if (surface) run(load) else { waiting = load; main.postDelayed({ begin() }, 2000) }
-        focus(true)
+    }
+    private var tries = 0
+    private var broke = -100.0
+    /** A website may end the connection, or let the address expire, long before the film is over. Then the page is asked again. */
+    private fun again(): Boolean {
+        val s = state.value; val m = s.media ?: return false; val page = m.page ?: return false
+        if (m.live || !m.uri.startsWith("http") || s.time < 1 || (s.duration > 0 && s.time > s.duration - 5)) return false
+        if (s.time > broke + 20) tries = 0; broke = s.time; if (++tries > 4) return false
+        state.update { it.copy(waiting = true, ended = false, error = null) }
+        context.app.scope.launch { delay(700L * tries); val fresh = runCatching { context.app.web.resolve(page) }.getOrNull(); if (state.value.media?.key == m.key) load(fresh ?: m, s.time) }
+        return true
     }
     private var surface = false
     private var waiting: (MPVLib.() -> Unit)? = null
@@ -147,14 +162,14 @@ class Player(private val context: Context) : MPVLib.EventObserver {
         }
     }
     override fun eventEndFile(reason: Int, error: Int) {
-        if (reason == MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_ERROR) main.post { state.update { it.copy(loaded = false, waiting = false, paused = true, error = if (it.media?.uri?.startsWith("http") == true) "This address could not be played. The video may have moved, or it needs you to be signed in." else "This file could not be played. It may be damaged or incomplete.") } }
+        if (reason == MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_ERROR) main.post { if (again()) return@post; state.update { it.copy(loaded = false, waiting = false, paused = true, error = if (it.media?.uri?.startsWith("http") == true) "This address could not be played. The video may have moved, or it needs you to be signed in." else "This file could not be played. It may be damaged or incomplete.") } }
     }
     override fun eventProperty(property: String, value: Double) = state.update {
         when (property) { "time-pos" -> if (it.seeking) it else it.copy(time = value); "duration" -> it.copy(duration = value); "demuxer-cache-time" -> it.copy(cached = value); "speed" -> it.copy(speed = value); "video-params/aspect" -> it.copy(aspect = value); else -> it }
     }
     override fun eventProperty(property: String, value: Boolean) {
         state.update { when (property) { "pause" -> it.copy(paused = value); "paused-for-cache" -> it.copy(waiting = value); "seeking" -> it.copy(seeking = value); "eof-reached" -> it.copy(ended = value && it.loaded); else -> it } }
-        if (property == "eof-reached" && value) main.post { if (state.value.ended) { keepPlace(); next() } }
+        if (property == "eof-reached" && value) main.post { if (state.value.ended && !again()) { keepPlace(); next() } }
     }
     override fun eventProperty(property: String, value: String) {
         when (property) {
@@ -179,6 +194,8 @@ class Player(private val context: Context) : MPVLib.EventObserver {
     private fun focus(on: Boolean) { if (on) audio.requestAudioFocus(request) else audio.abandonAudioFocusRequest(request) }
 
     companion object {
+        /** For FFmpeg: pick a broken connection up again. The odd prefix protects the commas inside the last value. */
+        const val RECONNECT = "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5,reconnect_on_http_error=%19%429,500,502,503,504"
         /** Where mpv finds the phone's fonts. */
         fun engineHome(context: Context): File {
             val home = File(context.filesDir, "mpv").apply { mkdirs() }; val fonts = File(home, "fonts.conf")

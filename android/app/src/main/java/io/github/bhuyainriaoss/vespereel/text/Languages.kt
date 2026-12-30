@@ -1,5 +1,6 @@
 package io.github.bhuyainriaoss.vespereel.text
 
+import java.text.BreakIterator
 import java.util.Locale
 
 /** One subtitle: from [start] to [end], in seconds. */
@@ -9,6 +10,9 @@ object Languages {
     /** What the listening models know, in Whisper's codes. */
     val spoken = ("ar az bg bn bs ca cs da de el en es et fa fi fr gl gu he hi hr hu hy id is it ja ka kk km kn ko lt lv mk ml mn mr ms my " +
         "ne nl no pa pl ps pt ro ru si sk sl sq sr sv sw ta te th tl tr uk ur uz vi zh").split(" ")
+
+    /** These have a listening model of their own, which is much better at them than the general ones of its size. */
+    val east = setOf("ja", "ko", "zh")
 
     /** What the translator goes between, in any direction, with the names it uses for them. */
     val translator = mapOf(
@@ -69,7 +73,7 @@ object Sentences {
             val starts = dash.containsMatchIn(rows[0])
             val text = rows.joinToString(" ").replace(dash, "")
             val o = open
-            if (o != null && !starts && o.parts.size < 3 && o.text.length + text.length < 200) {
+            if (o != null && !starts && o.parts.size < 4 && o.text.length + text.length < 200) {
                 o.text += " $text"; o.parts += Part(n, text.length)
             } else {
                 open = Group(text, mutableListOf(Part(n, text.length)), starts).also { out += it }
@@ -117,23 +121,64 @@ object Sentences {
         return rows.map { it.joinToString("\n") }
     }
 
-    /** What was heard in one stretch of speech becomes several subtitles of at most two short rows. */
-    fun split(text: String, start: Double, length: Double, lang: String?): List<Cue> {
-        val spaced = text.contains(' ') || text.length < 24
-        val parts = mutableListOf<String>()
-        val cur = StringBuilder()
+    fun ends(text: String) = end.containsMatchIn(text)
+
+    /**
+     * What was heard in one stretch of speech becomes several subtitles of at most two short rows, broken between
+     * words and best at a comma. [at] tells when a share (0 to 1) of the text was spoken.
+     */
+    fun split(text: String, start: Double, length: Double, lang: String?, at: (Double) -> Double = { it * length }): List<Cue> {
+        val spaceless = lang in Languages.tight || (!text.contains(' ') && text.length > 24)
+        val most = if (!spaceless) 80 else if (lang == "th") 60 else 32
+        val words = if (!spaceless) text.split(Regex("\\s+")) else {
+            val b = BreakIterator.getWordInstance(Locale.forLanguageTag(lang ?: "ja")).apply { setText(text) }; val out = mutableListOf<String>(); var a = b.first(); var z = b.next()
+            while (z != BreakIterator.DONE) { out += text.substring(a, z); a = z; z = b.next() }; out
+        }
+        val parts = mutableListOf<String>(); val cur = StringBuilder()
         fun push() { if (cur.isNotBlank()) parts += cur.toString().trim(); cur.clear() }
-        for (w in if (spaced) text.split(Regex("\\s+")) else text.map { it.toString() }) {
-            if (cur.isNotEmpty() && cur.length + w.length + 1 > (if (spaced) 80 else 30)) push()
-            if (spaced && cur.isNotEmpty()) cur.append(' ')
+        for (w in words) {
+            if (cur.isNotEmpty() && cur.length + w.length + 1 > most && !Regex("^[、。，！？,.!?]").containsMatchIn(w)) push()
+            if (!spaceless && cur.isNotEmpty()) cur.append(' ')
             cur.append(w)
-            if ((Regex("[.!?…。！？][\"”»']?$").containsMatchIn(w) && cur.length > 12) || (Regex("[,;:،、，]$").containsMatchIn(w) && cur.length > (if (spaced) 48 else 18))) push()
+            if ((Regex("[.!?…。！？।؟][\"”»'」』]?$").containsMatchIn(w) && cur.length > (if (spaceless) 5 else 12)) || (Regex("[,;:،、，]$").containsMatchIn(w) && cur.length > most * .55)) push()
         }
         push()
-        val total = parts.sumOf { it.length }.coerceAtLeast(1)
-        var t = start
-        return parts.map { p -> val d = length * p.length / total; Cue(t, t + d + 0.15, wrap(p, lang), lang).also { t += d } }
+        if (parts.size > 1 && parts.last().length < most * .12 && parts[parts.size - 2].length + parts.last().length < most * 1.25) { val last = parts.removeAt(parts.size - 1); parts[parts.size - 1] += (if (spaceless) "" else " ") + last }
+        val total = parts.sumOf { it.length }.coerceAtLeast(1); var done = 0
+        return parts.map { p -> val a = at(done.toDouble() / total); done += p.length; val b = at(done.toDouble() / total); Cue(start + a, start + maxOf(b, a + .6) + (if (done == total) .25 else 0.0), wrap(p, lang), lang) }
     }
+}
+
+/** Makes sense of what the listening models write. The same rules as in the desktop app. */
+object Heard {
+    private class Script(val code: String, letters: String, val others: Set<String> = emptySet()) { val seen = Regex("[$letters]") }
+    private val scripts = listOf(
+        Script("ja", "\\u3040-\\u30ff"), Script("ko", "\\uac00-\\ud7af"), Script("bn", "\\u0980-\\u09ff"), Script("th", "\\u0e00-\\u0e7f"), Script("km", "\\u1780-\\u17ff"), Script("my", "\\u1000-\\u109f"),
+        Script("ta", "\\u0b80-\\u0bff"), Script("te", "\\u0c00-\\u0c7f"), Script("gu", "\\u0a80-\\u0aff"), Script("kn", "\\u0c80-\\u0cff"), Script("ml", "\\u0d00-\\u0d7f"), Script("pa", "\\u0a00-\\u0a7f"),
+        Script("he", "\\u0590-\\u05ff"), Script("el", "\\u0370-\\u03ff"), Script("ka", "\\u10a0-\\u10ff"), Script("hy", "\\u0530-\\u058f"), Script("hi", "\\u0900-\\u097f", setOf("mr", "ne")),
+        Script("ar", "\\u0600-\\u06ff", setOf("fa", "ur", "ps")), Script("ru", "\\u0400-\\u04ff", setOf("uk", "bg", "sr", "mk", "be", "kk", "uz", "az", "bs")), Script("zh", "\\u4e00-\\u9fff", setOf("ja")),
+    )
+    /** The writing itself tells more than the model's guess: a line with kana is Japanese, whatever the label says. */
+    fun language(text: String, label: String): String {
+        val guess = if (label == "yue") "zh" else label
+        for (s in scripts) if (s.seen.containsMatchIn(text)) return if (guess in s.others) guess else s.code
+        return if (guess !in setOf("sr", "uz", "az", "bs") && scripts.any { it.code == guess || guess in it.others }) "" else guess
+    }
+    private const val WIDE = "\\u3000-\\u9fff\\uff00-\\uffef"
+    /** Removes what models invent on music and noise: endless repeats, and descriptions in brackets. Empty if nothing is left. */
+    fun clean(raw: String): String {
+        val text = raw.replace(Regex("<\\|[^|]*\\|>"), "").replace(Regex("(?<=[${WIDE}0-9]) +(?=[$WIDE])|(?<=[$WIDE]) +(?=[0-9])"), "").trim()
+        val once = text.replace(Regex("(?s)(.{1,12}?)\\1{4,}"), "$1").trim()
+        return if (once.length < text.length * .5 || Regex("(?s)^[\\[(♪（【].*[\\])♪）】]$").matches(once) || once.none { it.isLetterOrDigit() }) "" else once
+    }
+    /** Weighs the guesses by length; once one language is clearly ahead, it is certain. */
+    class Vote { private val votes = HashMap<String, Double>(); private var sum = 0.0; var certain: String? = null; private set
+        fun add(guess: String, seconds: Double): String? {
+            certain?.let { return it }; if (guess.isNotEmpty()) { votes[guess] = (votes[guess] ?: 0.0) + seconds; sum += seconds }
+            val best = votes.maxByOrNull { it.value } ?: return null
+            if (sum >= (if (best.key in setOf("ja", "ko", "th", "bn", "he", "el")) 4 else 12) && best.value / sum >= .7) certain = best.key
+            return best.key
+        } }
 }
 
 object SubtitleFile {

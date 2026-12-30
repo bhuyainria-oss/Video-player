@@ -75,6 +75,7 @@ private const val COLOURS = 90
         Gestures(!locked, tell = ::tell, tap = { controls = !controls; touched++ }, jump = { d -> player.jump(d * skip.toDouble()); tell(if (d > 0) "$skip s forward" else "$skip s back") }, toggle = { player.toggle() }, shape = { shape = it; player.shape(it) })
 
         if (s.waiting && s.error == null) CircularProgressIndicator(Modifier.align(Alignment.Center).size(54.dp), color = look.band)
+        if (live.offer && controls && !locked) Btn("Better ${io.github.bhuyainriaoss.vespereel.text.Languages.name(live.language).substringBefore(',')}: download 163 MB", Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 58.dp), main = true) { app.live.improve() }
         say?.let { Box(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 58.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = .72f)).padding(horizontal = 18.dp, vertical = 9.dp)) { Text(it, color = Color.White, fontWeight = FontWeight(700)) } }
         s.error?.let { e -> Column(Modifier.align(Alignment.Center).widthIn(max = 420.dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text(e, color = Color.White, textAlign = TextAlign.Center); Spacer(Modifier.height(16.dp)); Btn("Back", onClick = onClose) } }
 

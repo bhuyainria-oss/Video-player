@@ -18,3 +18,9 @@ class TextTest {
         assertEquals("A & B", f.title); assertEquals("https://site.example/v/film_720.mp4?x=1&y=2", f.list.first()); assertEquals(listOf("https://e.example/p/1"), f.frames)
     }
 }
+
+class HeardTest {
+    @Test fun languages() { assertEquals("ja", Heard.language("早くおじいさんに", "ko")); assertEquals("ja", Heard.language("気象庁", "ja")); assertEquals("zh", Heard.language("开饭时间", "yue")); assertEquals("de", Heard.language("Guten Abend", "de")); assertEquals("", Heard.language("Hello", "ja")); assertEquals("uk", Heard.language("привіт", "uk")) }
+    @Test fun nonsense() { assertEquals("", Heard.clean("1.9.2.1.9.1.9.5.5.5.5.5.5.5.5.5.5.5.5.5.5.5")); assertEquals("持ち主とはぐれた傘", Heard.clean("<|ja|>持ち主 と はぐれ た 傘")); assertEquals("", Heard.clean("(音楽)")); assertEquals("I am 18 years old.", Heard.clean("I am 18 years old.")) }
+    @Test fun voting() { val v = Heard.Vote(); v.add("en", 6.0); v.add("de", 1.0); assertNull(v.certain); v.add("en", 6.0); assertEquals("en", v.certain); val j = Heard.Vote(); j.add("ja", 5.0); assertEquals("ja", j.certain) }
+}

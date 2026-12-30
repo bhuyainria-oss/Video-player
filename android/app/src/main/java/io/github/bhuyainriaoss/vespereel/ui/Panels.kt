@@ -102,7 +102,7 @@ private fun sleep(app: App, minutes: Int) { sleepAt.value = minutes; sleeper?.ca
         Picker("Spoken in the film", listOf("auto" to "Find out by itself") + Languages.spoken.map { it to Languages.name(it) }.sortedBy { it.second }, spoken) { spoken = it; set.spoken.now = it }
         Picker("Show subtitles in", listOf("" to "The spoken language") + app.live.languages().map { it to Languages.name(it) }, show) { set.show.now = it }
         if (to != null && to != from) Toggle("Show the spoken language too", both, "Both at once, helpful for learning") { set.both.now = it }
-        Heading("Accuracy"); val sizes = listOf("tiny", "base", "turbo").map { Models.all.getValue(it) }; Segments(sizes.map { it.id to it.label }, accuracy) { set.accuracy.now = it }; Hint(sizes.first { it.id == accuracy }.detail, Modifier.padding(top = 8.dp))
+        Heading("Accuracy"); val sizes = listOf("tiny", "base", "turbo").map { Models.all.getValue(it) }; Segments(sizes.map { it.id to it.label }, accuracy) { set.accuracy.now = it }; Hint(if (from in Languages.east && accuracy != "turbo") "A model made for this language is used, unless you choose Most accurate." else sizes.first { it.id == accuracy }.detail, Modifier.padding(top = 8.dp))
         Hint("It starts from where you are in the film. Names, songs and fast speech often come out wrong. This uses a lot of battery.", Modifier.padding(vertical = 14.dp))
     }
     if (unknown) Hint("The translator does not know ${Languages.name(from)}. Show the subtitles in the spoken language instead.", Modifier.padding(vertical = 14.dp))

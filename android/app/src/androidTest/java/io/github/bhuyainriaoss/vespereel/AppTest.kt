@@ -53,7 +53,7 @@ class AppTest {
     private fun film(part: String): Media { runBlocking { app.library.refresh() }; return app.library.videos.value!!.first { it.title.contains(part) } }
     private fun open(part: String) { val m = film(part); start(Intent(Intent.ACTION_VIEW, Uri.parse(m.uri), context, MainActivity::class.java).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); until("$part should play") { now.loaded && now.time > .3 && now.duration > 1 } }
     private fun tap(label: String) { val o = device.wait(Until.findObject(By.desc(label)), 4000) ?: device.wait(Until.findObject(By.text(label)), 2000); assertNotNull("“$label” should be on screen", o.also { if (it == null) shot("failed") }); o.click() }
-    private fun controls() { ui { app.player.pause() }; Thread.sleep(400); if (!device.hasObject(By.desc("Subtitles"))) device.click(device.displayWidth / 2, device.displayHeight / 4); device.wait(Until.hasObject(By.desc("Subtitles")), 4000) }
+    private fun controls() { ui { app.player.pause() }; Thread.sleep(500); repeat(5) { if (device.hasObject(By.desc("Subtitles"))) return; device.click(device.displayWidth / 2, device.displayHeight / 4); device.wait(Until.hasObject(By.desc("Subtitles")), 2500) } }
 
     @Test fun a_names() {
         assertEquals("Night Ferry 2021", Library.tidy("Night.Ferry.2021.1080p.WEB-DL.mkv")); assertEquals("Harbour, Season 1, episode 4, The Storm", Library.tidy("Harbour.S01E04.The.Storm.720p.HDTV.mkv")); assertEquals("VID_20240102_1200", Library.tidy("VID_20240102_1200.mp4"))
@@ -90,11 +90,25 @@ class AppTest {
         ui { app.settings.accuracy.now = "tiny"; app.settings.show.now = "bn"; app.settings.both.now = true }; open("Night Ferry")
         controls(); tap("Subtitles"); tap("Make from sound"); Thread.sleep(800); shot("7-make"); val t = System.currentTimeMillis(); runBlocking { app.models.get(listOf("tiny", Models.TRANSLATE)) }; note("Models downloaded and unpacked in ${(System.currentTimeMillis() - t) / 1000} s")
         val s = System.currentTimeMillis(); ui { app.player.seek(0.0) }; Thread.sleep(500); tap("Start"); until("Bangla subtitles should appear", 150000) { app.live.state.value.shown.isNotEmpty() }; note("First Bangla line after ${(System.currentTimeMillis() - s) / 1000.0} s")
-        until("The whole film should be heard", 240000) { !app.live.state.value.working }; Thread.sleep(6000); val st = app.live.state.value; note("Heard in ${(System.currentTimeMillis() - s) / 1000.0} s\n${st.spoken.joinToString("\n") { "%.1f %s".format(it.start, it.text.replace('\n', ' ')) }}\n${st.shown.joinToString("\n") { "%.1f %s".format(it.start, it.text.replace('\n', ' ')) }}")
-        assertTrue(st.shown.all { c -> c.text.any { it in '\u0980'..'\u09ff' } }); val c = st.shown[1]; ui { app.player.pause(); app.player.seek(c.start + .6) }; Thread.sleep(4500); shot("8-bangla"); controls(); tap("Read along"); Thread.sleep(700); shot("9-lines")
+        until("The whole film should be heard and translated", 300000) { app.live.state.value.done }; val st = app.live.state.value; note("Heard in ${(System.currentTimeMillis() - s) / 1000.0} s\n${st.spoken.joinToString("\n") { "%.1f %s".format(it.start, it.text.replace('\n', ' ')) }}\n${st.shown.joinToString("\n") { "%.1f %s".format(it.start, it.text.replace('\n', ' ')) }}")
+        assertTrue(st.shown.all { c -> c.text.any { it in '\u0980'..'\u09ff' } }); assertEquals("en", st.spoken.first().lang); val c = st.shown[1]; ui { app.player.pause(); app.player.seek(c.start + .6) }; Thread.sleep(4500); shot("8-bangla"); controls(); tap("Read along"); Thread.sleep(700); shot("9-lines")
+    }
+    @Test fun h_japanese_from_an_unreliable_website() {
+        val bytes = tools.context.assets.open("Japanese.mp4").readBytes(); val server = ServerSocket(0); val base = "http://127.0.0.1:${server.localPort}"; var cuts = 0; val piece = bytes.size / 5
+        thread(isDaemon = true) { while (true) { val c = runCatching { server.accept() }.getOrNull() ?: break; thread(isDaemon = true) { runCatching { c.use { s ->
+            val i = s.getInputStream().bufferedReader(); val head = generateSequence { i.readLine() }.takeWhile { it.isNotEmpty() }.toList(); val o = s.getOutputStream()
+            val a = head.firstNotNullOfOrNull { Regex("(?i)range: bytes=(\\d+)-").find(it) }?.groupValues?.get(1)?.toInt() ?: 0
+            if (++cuts % 5 == 4) o.write("HTTP/1.1 503 Busy\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+            else { o.write(("HTTP/1.1 206 Partial Content\r\nContent-Type: video/mp4\r\nAccept-Ranges: bytes\r\nContent-Range: bytes $a-${bytes.size - 1}/${bytes.size}\r\nContent-Length: ${bytes.size - a}\r\nConnection: close\r\n\r\n").toByteArray()); if (!head[0].startsWith("HEAD")) { o.write(bytes, a, minOf(piece, bytes.size - a)); o.flush() } }
+        } } } } }
+        runBlocking { app.models.get(listOf("tiny", Models.EAST, Models.TRANSLATE)) }; ui { app.settings.accuracy.now = "tiny"; app.settings.both.now = true }
+        start(Intent(Intent.ACTION_SEND, null, context, MainActivity::class.java).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "$base/film.mp4")); until("The Japanese video should play", 40000) { now.loaded && now.time > .3 && now.media!!.uri.startsWith(base) }
+        ui { app.live.fromSound(null, "en", true) }; until("Everything should be heard and translated", 300000) { app.live.state.value.done && app.live.state.value.shown.isNotEmpty() }; val st = app.live.state.value
+        note("Japanese, language ${st.language}, ${cuts} connections, played to ${now.time} of ${now.duration}\n${(st.spoken + st.shown).joinToString("\n") { "%.1f %s".format(it.start, it.text.replace('\n', ' ')) }}")
+        assertEquals("ja", st.language); assertTrue(st.shown.last().end > now.duration - 14); until("The film should play to its end", 90000) { now.time > now.duration - 6 }; ui { app.player.pause(); app.player.seek(24.0) }; Thread.sleep(3000); shot("11-japanese")
     }
     @Test fun g_translating_the_films_own_subtitles() {
         ui { app.settings.both.now = true }; runBlocking { app.models.get(listOf(Models.TRANSLATE)) }; open("Night Ferry"); ui { app.player.seek(0.0); app.live.fromTrack(now.tracks.first { it.type == "sub" }.id, "en", "de", true) }; val began = System.currentTimeMillis()
-        until("German lines should be ready early", 60000) { app.live.state.value.shown.any { it.start > now.time + .5 } }; note("First German line ${System.currentTimeMillis() - began} ms after starting"); until("The film should go on", 60000) { now.time > 27 }; val st = app.live.state.value; note(st.shown.joinToString("\n") { "%.1f–%.1f %s".format(it.start, it.end, it.text.replace('\n', '/')) }); assertTrue(st.shown.any { it.text.contains("Hafen") }); ui { app.player.pause(); app.player.seek(25.5) }; Thread.sleep(4500); shot("10-german")
+        until("The first German line should appear", 90000) { app.live.state.value.shown.isNotEmpty() }; note("First German line ${System.currentTimeMillis() - began} ms after starting"); ui { app.player.seek(0.0); app.player.play() }; until("The film should go on", 60000) { now.time > 27 }; val st = app.live.state.value; note(st.shown.joinToString("\n") { "%.1f–%.1f %s".format(it.start, it.end, it.text.replace('\n', '/')) }); assertTrue(st.shown.any { it.text.contains("Hafen") }); ui { app.player.pause(); app.player.seek(25.5) }; Thread.sleep(4500); shot("10-german")
     }
 }

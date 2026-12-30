@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private companion object { var open = 0 }
     private val screen = MutableStateFlow("library")
     private val allowed = MutableStateFlow(false)
     private val small = MutableStateFlow(false)
@@ -105,8 +106,8 @@ class MainActivity : ComponentActivity() {
     private fun mini() { if (canMini()) runCatching { enterPictureInPictureMode(shape()) } }
     override fun onUserLeaveHint() { super.onUserLeaveHint(); if (Build.VERSION.SDK_INT < 31 && app.settings.pip.now && screen.value == "player" && app.player.state.value.playing) mini() }
     override fun onPictureInPictureModeChanged(on: Boolean, newConfig: Configuration) { super.onPictureInPictureModeChanged(on, newConfig); small.value = on }
-    override fun onStart() { super.onStart(); look() }
-    override fun onStop() { super.onStop(); if (!isChangingConfigurations) { if (!app.settings.background.now) app.player.pause() else app.player.keepPlace() } }
+    override fun onStart() { super.onStart(); open++; look() }
+    override fun onStop() { super.onStop(); open--; if (!isChangingConfigurations && open == 0) { if (!app.settings.background.now) app.player.pause() else app.player.keepPlace() } }
 
     @Composable private fun Everything() {
         val where by screen.collectAsState(); val may by allowed.collectAsState(); val mini by small.collectAsState(); val ask by asking.collectAsState(); val job by finding.collectAsState(); val message by app.message.collectAsState()

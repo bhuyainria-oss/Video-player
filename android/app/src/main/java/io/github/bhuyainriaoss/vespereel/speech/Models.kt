@@ -1,6 +1,7 @@
 package io.github.bhuyainriaoss.vespereel.speech
 
 import android.content.Context
+import io.github.bhuyainriaoss.vespereel.text.Languages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,12 +70,16 @@ class Models(private val context: Context) {
 
     companion object {
         const val TRANSLATE = "translate"
+        const val EAST = "east"
+        /** The best model for a language at the accuracy that was chosen. */
+        fun listener(spoken: String?, accuracy: String) = if (spoken in Languages.east && accuracy != "turbo") EAST else accuracy
         private const val VOICE_SUM = "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
         private fun whisper(id: String, label: String, detail: String, mb: Int, sum: String) = Model(id, label, detail, mb, "asr-models", "sherpa-onnx-whisper-$id", listOf("$id-encoder.int8.onnx", "$id-decoder.int8.onnx", "$id-tokens.txt"), sum)
         val all = listOf(
             whisper("tiny", "Fast", "Good for clear speech in common languages.", 111, "c46116994e539aa165266d96b325252728429c12535eb9d8b6a2b10f129e66b1"),
             whisper("base", "Balanced", "Fewer mistakes than Fast.", 197, "911b2083efd7c0dca2ac3b358b75222660dc09fb716d64fbfc417ba6c99ff3de"),
             whisper("turbo", "Most accurate", "By far the best for difficult sound, but only for fast phones with 8 GB of memory or more.", 538, "b11acbbcd660b44a8e0df33724feb5aaa709cf65668f2823d59f656312544f22"),
+            Model(EAST, "Japanese, Korean and Chinese", "Made for these languages: far fewer mistakes, and faster.", 163, "asr-models", "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17", listOf("model.int8.onnx", "tokens.txt", "LICENSE", "README.md"), "7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e"),
             Model(TRANSLATE, "Translator", "Goes between 33 languages in any direction.", 403, "mt-models", "sherpa-onnx-voxnexus-mt-0.6b-int4", listOf("encoder.onnx", "decoder.onnx", "shared_weights.data", "tokenizer.json", "LICENSE", "NOTICE", "GEMMA_TERMS"), "61e4beb2d6ab530a2eccbf47c247e3a1f8a199c58eaf7e9b8367cf6ffbec513c"),
         ).associateBy { it.id }
     }
