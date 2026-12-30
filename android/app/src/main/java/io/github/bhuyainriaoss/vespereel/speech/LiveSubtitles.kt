@@ -79,7 +79,7 @@ class LiveSubtitles(private val app: App) {
      * Lines that were missed are filled in when there is time.
      */
     private suspend fun flush(mine: Int) {
-        if (busy) return; busy = true
+        if (busy || synchronized(queue) { queue.isEmpty() }) return; busy = true
         try { while (mine == round) {
             val now = app.player.state.value.time
             val part = synchronized(queue) {
@@ -92,6 +92,7 @@ class LiveSubtitles(private val app: App) {
             state.update { it.copy(waiting = synchronized(queue) { queue.size } + part.size) }; if (part.isEmpty()) break
             if (!translate(part, state.value.from ?: state.value.language ?: part.firstNotNullOfOrNull { it.lang } ?: "en", state.value.to ?: break, mine)) break
         } } finally { busy = false }
+        if (mine != round) flush(round) // lines of a newer round were waiting for this one
     }
     private suspend fun translate(cues: List<Cue>, from: String, to: String, mine: Int): Boolean {
         val new = runCatching { withContext(thread) { if (mine != round) return@withContext emptyList(); val t = translator ?: Translator(app.models.folder(Models.TRANSLATE)).also { translator = it }; t.lines(cues.map { it.text }, from, to) } }

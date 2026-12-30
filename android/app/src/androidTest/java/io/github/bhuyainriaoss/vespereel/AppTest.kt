@@ -41,6 +41,7 @@ class AppTest {
     private fun <T> ui(f: () -> T): T { var r: Result<T>? = null; tools.runOnMainSync { r = runCatching(f) }; return r!!.getOrThrow() }
 
     @Before fun ready() {
+        device.executeShellCommand("settings put secure immersive_mode_confirmations confirmed"); device.executeShellCommand("settings put global hide_error_dialogs 1")
         val r = context.contentResolver; val table = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
         val have = r.query(table, arrayOf(MediaStore.Video.Media.DISPLAY_NAME), null, null, null)!!.use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
         for (n in tools.context.assets.list("")!!.filter { it.contains('.') && it !in have && Regex("(mkv|mp4|avi)$").containsMatchIn(it) }) {
@@ -52,7 +53,8 @@ class AppTest {
     private fun start(i: Intent = Intent(context, MainActivity::class.java)) { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 15000) }
     private fun film(part: String): Media { runBlocking { app.library.refresh() }; return app.library.videos.value!!.first { it.title.contains(part) } }
     private fun open(part: String) { val m = film(part); start(Intent(Intent.ACTION_VIEW, Uri.parse(m.uri), context, MainActivity::class.java).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); until("$part should play") { now.loaded && now.time > .3 && now.duration > 1 } }
-    private fun tap(label: String) { val o = device.wait(Until.findObject(By.desc(label)), 4000) ?: device.wait(Until.findObject(By.text(label)), 2000); assertNotNull("“$label” should be on screen", o.also { if (it == null) shot("failed") }); o.click() }
+    private fun tap(label: String) { val o = device.wait(Until.findObject(By.desc(label)), 4000) ?: device.wait(Until.findObject(By.text(label)), 2000); if (o == null) { shot("failed"); fail("“$label” should be on screen. There is: ${onScreen()}") }; o!!.click() }
+    private fun onScreen(): String { val b = java.io.ByteArrayOutputStream(); device.dumpWindowHierarchy(b); return Regex("(?:text|content-desc|package)=\"([^\"]+)\"").findAll(b.toString()).map { it.groupValues[1] }.distinct().take(60).joinToString(" | ") }
     private fun controls() { ui { app.player.pause() }; Thread.sleep(500); repeat(5) { if (device.hasObject(By.desc("Subtitles"))) return; device.click(device.displayWidth / 2, device.displayHeight / 4); device.wait(Until.hasObject(By.desc("Subtitles")), 2500) } }
 
     @Test fun a_names() {
@@ -109,6 +111,6 @@ class AppTest {
     }
     @Test fun g_translating_the_films_own_subtitles() {
         ui { app.settings.both.now = true }; runBlocking { app.models.get(listOf(Models.TRANSLATE)) }; open("Night Ferry"); ui { app.player.seek(0.0); app.live.fromTrack(now.tracks.first { it.type == "sub" }.id, "en", "de", true) }; val began = System.currentTimeMillis()
-        until("The first German line should appear", 90000) { app.live.state.value.shown.isNotEmpty() }; note("First German line ${System.currentTimeMillis() - began} ms after starting"); ui { app.player.seek(0.0); app.player.play() }; until("The film should go on", 60000) { now.time > 27 }; val st = app.live.state.value; note(st.shown.joinToString("\n") { "%.1f–%.1f %s".format(it.start, it.end, it.text.replace('\n', '/')) }); assertTrue(st.shown.any { it.text.contains("Hafen") }); ui { app.player.pause(); app.player.seek(25.5) }; Thread.sleep(4500); shot("10-german")
+        until("The first German line should appear", 90000) { app.live.state.value.shown.isNotEmpty() }; note("First German line ${System.currentTimeMillis() - began} ms after starting"); ui { app.player.seek(0.0); app.player.play() }; until("The film should go on", 60000) { now.time > 27 }; until("All German lines should appear", 150000) { app.live.state.value.shown.any { it.text.contains("Hafen") } }; val st = app.live.state.value; note(st.shown.joinToString("\n") { "%.1f–%.1f %s".format(it.start, it.end, it.text.replace('\n', '/')) }); assertTrue(st.shown.any { it.text.contains("Hafen") }); ui { app.player.pause(); app.player.seek(25.5) }; Thread.sleep(4500); shot("10-german")
     }
 }

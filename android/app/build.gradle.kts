@@ -50,7 +50,7 @@ dependencies {
     implementation(files(speech))
     implementation("dev.jdtech.mpv:libmpv:1.1.0")
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.2")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.31.1")
     implementation("org.apache.commons:commons-compress:1.28.0")
     implementation("androidx.core:core:1.20.0")
     implementation("androidx.activity:activity-compose:1.13.1")
