@@ -8,6 +8,7 @@ plugins {
 android {
     namespace = "io.github.bhuyainriaoss.vespereel"
     compileSdk = 37
+    compileSdkMinor = 1
     defaultConfig {
         applicationId = "io.github.bhuyainriaoss.vespereel"
         minSdk = 26
