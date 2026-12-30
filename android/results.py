@@ -7,5 +7,5 @@ for f in glob.glob('app/build/outputs/androidTest-results/connected/**/*.xml', r
         if bad is not None: print('\n'.join('    ' + l for l in (bad.text or '').split('\n')[:14]))
 for f in glob.glob('app/build/outputs/connected_android_test_additional_output/**/notes.txt', recursive=True): print('\nNotes from the tests\n' + open(f, encoding='utf8').read())
 for f in sorted(glob.glob('app/build/outputs/androidTest-results/connected/**/logcat-*.txt', recursive=True)):
-    lines = [l for l in open(f, encoding='utf8', errors='replace') if re.search(r'FATAL|AndroidRuntime|libc +: |F DEBUG| E mpv|W mpv|vespereel.*(Exception|Error)|VespereelTest', l)]
+    lines = [l for l in open(f, encoding='utf8', errors='replace') if re.search(r'FATAL|AndroidRuntime|F DEBUG| E mpv|W mpv|vespereel.*(Exception|Error)|VespereelTest', l)]
     if lines: print('\n' + f.split('/')[-1] + '\n' + ''.join(lines[:40]))

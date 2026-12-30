@@ -39,8 +39,6 @@ data class PlayerState(
 class Player(private val context: Context) : MPVLib.EventObserver {
     val state = MutableStateFlow(PlayerState())
     val queue = MutableStateFlow<List<Media>>(emptyList())
-    /** The current line of the chosen subtitles, for translating them. Called on mpv's own thread. */
-    var onSubtitle: ((String) -> Unit)? = null
     var onSeek: ((Double) -> Unit)? = null
 
     private val mpv: MPVLib
@@ -64,7 +62,7 @@ class Player(private val context: Context) : MPVLib.EventObserver {
         mpv.addObserver(this)
         for (n in listOf("time-pos", "duration", "demuxer-cache-time", "speed", "video-params/aspect")) mpv.observeProperty(n, MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
         for (n in listOf("pause", "paused-for-cache", "seeking", "eof-reached")) mpv.observeProperty(n, MPVLib.MpvFormat.MPV_FORMAT_FLAG)
-        for (n in listOf("track-list", "chapter-list", "sub-text")) mpv.observeProperty(n, MPVLib.MpvFormat.MPV_FORMAT_STRING)
+        for (n in listOf("track-list", "chapter-list")) mpv.observeProperty(n, MPVLib.MpvFormat.MPV_FORMAT_STRING)
         ContextCompat.registerReceiver(context, object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = pause() }, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
     private fun run(f: MPVLib.() -> Unit) = calls.execute { runCatching { mpv.f() } }
@@ -78,15 +76,20 @@ class Player(private val context: Context) : MPVLib.EventObserver {
             m.sound?.let { run { command(arrayOf("audio-add", it, "select")) } }
             m.subtitles.forEach { s -> run { command(arrayOf("sub-add", s.url, "auto", s.title, s.lang)) } }
         }
-        run {
+        val load: MPVLib.() -> Unit = {
             setPropertyString("start", if (startAt > 1) "%.2f".format(java.util.Locale.ROOT, startAt) else "none")
             setPropertyString("sub-delay", "0"); setPropertyString("audio-delay", "0"); setPropertyString("sub-visibility", "yes")
             setHeaders(this, m)
             setPropertyBoolean("pause", false)
             command(arrayOf("loadfile", address(context, m.uri), "replace"))
         }
+        // The phone's own video decoder draws straight onto the screen, so the screen has to be there first.
+        if (surface) run(load) else { waiting = load; main.postDelayed({ begin() }, 2000) }
         focus(true)
     }
+    private var surface = false
+    private var waiting: (MPVLib.() -> Unit)? = null
+    private fun begin() { waiting?.let { run(it) }; waiting = null }
     fun next(): Boolean = step(1)
     fun previous(): Boolean = step(-1)
     private fun step(d: Int): Boolean {
@@ -95,7 +98,9 @@ class Player(private val context: Context) : MPVLib.EventObserver {
         open(m, context.app.history.find(m)?.takeIf { !it.done }?.time ?: 0.0); return true
     }
     fun has(d: Int): Boolean { val list = queue.value; val i = list.indexOfFirst { it.key == state.value.media?.key }; return i >= 0 && list.getOrNull(i + d) != null }
-    fun close() { keepPlace(); run { command(arrayOf("stop")) }; state.value = PlayerState(); focus(false) }
+    /** The subtitle line at this moment and the exact time, whether it is shown or not. */
+    fun readSubtitle(): Pair<Double, String>? = runCatching { calls.submit<Pair<Double, String>?> { runCatching { mpv.getPropertyDouble("time-pos")?.let { it to (mpv.getPropertyString("sub-text") ?: "") } }.getOrNull() }.get(1, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull()
+    fun close() { keepPlace(); waiting = null; run { command(arrayOf("stop")) }; state.value = PlayerState(); focus(false) }
     fun keepPlace() { val s = state.value; val m = s.media ?: return; if (s.loaded && s.duration > 0) context.app.history.keep(m, s.time, s.duration) }
 
     // Controls --------------------------------------------------------------
@@ -130,10 +135,10 @@ class Player(private val context: Context) : MPVLib.EventObserver {
     }
 
     // Picture ---------------------------------------------------------------
-    fun show(surface: Surface) = run { attachSurface(surface); setOptionString("force-window", "yes"); setPropertyString("vo", "gpu") }
+    fun show(surface: Surface) = run { attachSurface(surface); setOptionString("force-window", "yes"); setPropertyString("vo", "gpu") }.also { this.surface = true; begin() }
     fun size(w: Int, h: Int) = set("android-surface-size", "${w}x$h")
     /** Has to be finished before Android takes the surface away, so this waits for it. */
-    fun hide() { val done = calls.submit { runCatching { mpv.setPropertyString("vo", "null"); mpv.setOptionString("force-window", "no"); mpv.detachSurface() } }; runCatching { done.get(2, java.util.concurrent.TimeUnit.SECONDS) } }
+    fun hide() { surface = false; val done = calls.submit { runCatching { mpv.setPropertyString("vo", "null"); mpv.setOptionString("force-window", "no"); mpv.detachSurface() } }; runCatching { done.get(2, java.util.concurrent.TimeUnit.SECONDS) } }
 
     // What mpv says ---------------------------------------------------------
     override fun event(eventId: Int) {
@@ -153,7 +158,6 @@ class Player(private val context: Context) : MPVLib.EventObserver {
     }
     override fun eventProperty(property: String, value: String) {
         when (property) {
-            "sub-text" -> onSubtitle?.invoke(value)
             "track-list" -> state.update { s -> s.copy(tracks = objects(value).map { Track(it.optInt("id"), it.optString("type"), it.optString("title").ifEmpty { null }, it.optString("lang").ifEmpty { null }, it.optString("codec").ifEmpty { null }, it.optBoolean("selected"), it.optBoolean("external")) }) }
             "chapter-list" -> state.update { s -> s.copy(chapters = objects(value).mapIndexed { i, c -> Chapter(c.optString("title").ifEmpty { "Chapter ${i + 1}" }, c.optDouble("time")) }) }
         }

@@ -3,7 +3,9 @@ package io.github.bhuyainriaoss.vespereel.speech
 import io.github.bhuyainriaoss.vespereel.App
 import io.github.bhuyainriaoss.vespereel.text.Cue
 import io.github.bhuyainriaoss.vespereel.text.Languages
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -25,7 +27,7 @@ class LiveSubtitles(private val app: App) {
     private val thread = Executors.newSingleThreadExecutor { Thread(it, "translator").apply { priority = Thread.NORM_PRIORITY - 1 } }.asCoroutineDispatcher()
     private var translator: Translator? = null
     private var listener: Listener? = null
-    private var round = 0
+    @Volatile private var round = 0
 
     /** Which downloads are needed to write what is spoken and show it in [to] (null: as spoken). */
     fun needs(sound: Boolean, from: String?, to: String?) = listOfNotNull(app.settings.accuracy.now.takeIf { sound }, Models.TRANSLATE.takeIf { to != null && to != from })
@@ -65,14 +67,15 @@ class LiveSubtitles(private val app: App) {
         state.value = State(Source.TRACK, from, to, both, working = true); p.select("sub", id); p.subtitlesVisible(false); p.subtitleDelay(-EARLY)
         var text = ""; var since = 0.0
         p.onSeek = { text = "" }
-        p.onSubtitle = { raw ->
-            val now = p.state.value.time + EARLY; val old = text; text = raw.trim()
+        app.scope.launch(Dispatchers.IO) { while (mine == round) {
+            delay(120); val (at, raw) = p.readSubtitle() ?: continue; if (raw.trim() == text || mine != round) continue
+            val now = at + EARLY; val old = text; text = raw.trim()
             if (mine == round && old.isNotEmpty() && now > since) { val c = Cue(since, now, old, from); state.update { it.copy(spoken = merge(it.spoken, listOf(c)), shown = it.shown.map { x -> if (x.start == since) x.copy(end = now) else x }) } }
             if (mine == round && text.isNotEmpty()) {
                 since = now; val open = Cue(since, since + 8, text, from) // the end is corrected when the line goes away
                 if (state.value.shown.none { Math.abs(it.start - since) < 0.3 }) { state.update { it.copy(spoken = merge(it.spoken, listOf(open))) }; translate(listOf(open), to, mine) }
             }
-        }
+        } }
     }
 
     private fun translate(cues: List<Cue>, to: String, mine: Int) = app.scope.launch {
@@ -93,7 +96,7 @@ class LiveSubtitles(private val app: App) {
         return out.sortedBy { it.start }.let { l -> l.mapIndexed { i, c -> val n = l.getOrNull(i + 1); if (n != null && c.end > n.start) c.copy(end = n.start) else c } }
     }
     fun stop() {
-        round++; listener?.stop(); listener = null; val p = app.player; p.onSubtitle = null; p.onSeek = null
+        round++; listener?.stop(); listener = null; val p = app.player; p.onSeek = null
         if (state.value.source != null) { p.subtitleDelay(0.0); p.subtitlesVisible(true) }
         state.value = State()
     }

@@ -84,12 +84,14 @@ private var sleeper: Job? = null
 private fun sleep(app: App, minutes: Int) { sleepAt.value = minutes; sleeper?.cancel(); if (minutes > 0) sleeper = app.scope.launch { delay(minutes * 60000L); app.player.pause(); sleepAt.value = 0 } }
 
 /** The button that first downloads what is missing, with its progress. */
-@Composable private fun GetAndGo(ids: List<String>, label: String, go: () -> Unit) {
-    val app = LocalContext.current.app; val p by app.models.progress.collectAsState(); val missing = remember(ids, p) { app.models.missing(ids) }
-    if (missing.any { it.id == Models.TRANSLATE }) Hint("The translator is VoxNexus-MT. It is free for personal use; its terms are saved with it.", Modifier.padding(top = 10.dp))
-    Spacer(Modifier.height(14.dp))
+@Composable private fun GetAndGo(ids: List<String>, label: String, stop: (() -> Unit)? = null, go: () -> Unit) {
+    val app = LocalContext.current.app; val p by app.models.progress.collectAsState(); val missing = remember(ids, p == null) { app.models.missing(ids) }
+    if (missing.any { it.id == Models.TRANSLATE }) Hint("The translator is VoxNexus-MT. It is free for personal use; its terms are saved with it.", Modifier.padding(top = 8.dp))
     val text = p?.let { (if (it.unpacking) "Unpacking" else "Downloading") + (if (it.of > 1) " ${it.step} of ${it.of}" else "") + ", ${(it.part * 100).toInt()}%" } ?: if (missing.isEmpty()) label else "Download ${missing.sumOf { it.mb }} MB and ${label.lowercase()}"
-    Btn(text, Modifier.fillMaxWidth(), main = true, enabled = p == null) { if (missing.isEmpty()) go() else app.scope.launch { runCatching { app.models.get(ids) }.onSuccess { go() }.onFailure { app.message.value = it.message ?: "The download did not finish." } } }
+    Row(Modifier.padding(top = 10.dp, bottom = 12.dp), Arrangement.spacedBy(10.dp)) {
+        if (stop != null) Btn("Stop", onClick = stop)
+        Btn(text, Modifier.weight(1f), main = true, enabled = p == null) { if (missing.isEmpty()) go() else app.scope.launch { runCatching { app.models.get(ids) }.onSuccess { go() }.onFailure { app.message.value = it.message ?: "The download did not finish." } } }
+    }
 }
 @Composable private fun ColumnScope.Make(s: PlayerState, live: LiveSubtitles.State, go: (String?) -> Unit) {
     val app = LocalContext.current.app; val set = app.settings; val accuracy by set.accuracy.flow.collectAsState(); val both by set.both.flow.collectAsState(); val show by set.show.flow.collectAsState()
@@ -101,11 +103,10 @@ private fun sleep(app: App, minutes: Int) { sleepAt.value = minutes; sleeper?.ca
         Picker("Show subtitles in", listOf("" to "The spoken language") + app.live.languages().map { it to Languages.name(it) }, show) { set.show.now = it }
         if (to != null && to != from) Toggle("Show the spoken language too", both, "Both at once, helpful for learning") { set.both.now = it }
         Heading("Accuracy"); val sizes = listOf("tiny", "base", "turbo").map { Models.all.getValue(it) }; Segments(sizes.map { it.id to it.label }, accuracy) { set.accuracy.now = it }; Hint(sizes.first { it.id == accuracy }.detail, Modifier.padding(top = 8.dp))
-        if (unknown) Hint("The translator does not know ${Languages.name(from)}. Show the subtitles in the spoken language instead.", Modifier.padding(top = 14.dp))
-        else GetAndGo(app.live.needs(true, from, to), "Start") { if (app.player.state.value.media != null) { app.live.fromSound(from, to, both); go(null) } }
-        if (live.on) { Spacer(Modifier.height(8.dp)); Btn("Stop", Modifier.fillMaxWidth()) { app.live.stop(); go(null) } }
         Hint("It starts from where you are in the film. Names, songs and fast speech often come out wrong. This uses a lot of battery.", Modifier.padding(vertical = 14.dp))
     }
+    if (unknown) Hint("The translator does not know ${Languages.name(from)}. Show the subtitles in the spoken language instead.", Modifier.padding(vertical = 14.dp))
+    else GetAndGo(app.live.needs(true, from, to), "Start", if (live.on) ({ app.live.stop(); go(null) }) else null) { if (app.player.state.value.media != null) { app.live.fromSound(from, to, both); go(null) } }
 }
 @Composable private fun ColumnScope.Translate(s: PlayerState, go: (String?) -> Unit) {
     val app = LocalContext.current.app; val set = app.settings; val both by set.both.flow.collectAsState(); val show by set.show.flow.collectAsState(); val tracks = s.tracks.filter { it.type == "sub" && !it.picture }
@@ -114,9 +115,11 @@ private fun sleep(app: App, minutes: Int) { sleepAt.value = minutes; sleeper?.ca
         Picker("Subtitles", tracks.map { it.id to it.name() }, track?.id) { id -> track = tracks.find { it.id == id } }
         Picker("Written in", all, from) { from = it }; Picker("Translate into", all, show.ifEmpty { null }) { set.show.now = it ?: "" }
         Toggle("Show the original too", both, "Both at once, helpful for learning") { set.both.now = it }
-        val t = track; if (t == null) Hint("This film has no subtitles that can be read. Make them from the sound instead.") else if (show.isEmpty() || show == from) Hint("Choose the language you want to read.", Modifier.padding(top = 12.dp)) else GetAndGo(listOf(Models.TRANSLATE), "Translate") { if (app.player.state.value.media != null) { app.live.fromTrack(t.id, from, show, both); go(null) } }
         Hint("This happens on your phone. Lines are translated shortly before they appear, so the first ones after a jump may be missing.", Modifier.padding(vertical = 14.dp))
     }
+    val t = track
+    if (t == null) Hint("This film has no subtitles that can be read. Make them from the sound instead.", Modifier.padding(vertical = 12.dp)) else if (show.isEmpty() || show == from) Hint("Choose the language you want to read.", Modifier.padding(vertical = 12.dp))
+    else GetAndGo(listOf(Models.TRANSLATE), "Translate") { if (app.player.state.value.media != null) { app.live.fromTrack(t.id, from, show, both); go(null) } }
 }
 @Composable private fun ColumnScope.Lines(s: PlayerState, live: LiveSubtitles.State, go: (String?) -> Unit) {
     val context = LocalContext.current; val app = context.app; var search by remember { mutableStateOf("") }
